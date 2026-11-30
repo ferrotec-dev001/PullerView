@@ -16,6 +16,8 @@ namespace PullerView
     {
         public static bool Enable = true;
         public static bool AutoNg = true;          // 現在の判定基準で未検出と数えた画像を、自動で NG_SNAP へ保存する
+        public static int AutoEvery = 1;           // 自動保存の間引き（V2-v16）: 対象の画像 N 枚につき 1 枚だけ保存（1=すべて）
+        public static bool AutoPartial = true;     // 部分検出の画像も自動保存する（V2-v16）
         public static string NgFolder = "NG_SNAP", OkFolder = "OK_SNAP";   // 相対は EXE 基準
         public static int MaxFiles = 1000;         // フォルダごとの上限枚数（0=無制限）
         public static int OnFull = 0;              // 上限に達したとき: 0=stop（保存しない。古い画像を残す）／1=delete_oldest（古い画像から削除して保存）
@@ -39,10 +41,12 @@ namespace PullerView
 
         /// <summary>自動保存（解析スレッドから、画像 1 枚の判定のあとに呼ぶ）。未検出と数えた画像だけを NG_SNAP へ保存する。
         /// 再生フォルダが OK_SNAP／NG_SNAP のとき（保存した画像を再生しているとき）は保存しない — 再生中のフォルダへ同じ画像を書き足し続けるのを防ぐ。</summary>
+        static long autoSeen;
         public static void Auto(VFrame f)
         {
             if (f == null || !f.AutoNg || !SnapCfg.Enable || !SnapCfg.AutoNg) return;
             if (VisionCfg.Source != 0) { try { string pf = Path.GetFullPath(Path.IsPathRooted(CameraCfg.PlayFolder) ? CameraCfg.PlayFolder : Path.Combine(Ini.ExeDir, CameraCfg.PlayFolder)); if (SamePath(pf, Dir(true)) || SamePath(pf, Dir(false))) return; } catch (Exception) { return; } }
+            int ev = Math.Max(1, SnapCfg.AutoEvery); bool skip; lock (lk) { skip = autoSeen % ev != 0; autoSeen++; } if (skip) return;   // 間引き: 対象の 1 枚目を保存し、以後 N 枚ごとに 1 枚
             string judge; double conf; int hit, cnt; lock (VV.Lk) { judge = VV.Judge; conf = VV.Conf; hit = VV.Hit; cnt = VV.Cnt; }
             string msg; Save(f, true, true, judge, conf, hit, cnt, out msg);
         }

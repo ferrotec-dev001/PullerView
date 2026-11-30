@@ -14,6 +14,7 @@ public partial class Surface
     static DateTime snapAt = DateTime.MinValue; static bool snapNg, snapDone;   // 直前の保存操作（ボタンに結果を 2 秒表示する）
     /// <summary>右欄（VisionView）を表示しているか。晶線解析が有効・右欄を開く設定・最大化・アイコン化していない、のすべてを満たすとき。</summary>
     public static bool PaneOpen { get { return VisionCfg.Enable && VisionIni.Pane && M.Maximized && !M.IconMode; } }
+    static readonly Color PartY = Color.FromArgb(0xC9, 0x9A, 0x2E);   // 部分検出（黄土色。V2-v16）
     static readonly Color OkG = Color.FromArgb(0x33, 0xCC, 0x33), NgR = Color.FromArgb(0xE5, 0x39, 0x35), Gry = Color.FromArgb(0x80, 0x80, 0x80), Cy = Color.FromArgb(0x4F, 0xC3, 0xF7), LineY = Color.FromArgb(0xFF, 0xE6, 0x00), MarkG = Color.FromArgb(0, 255, 0), Lg = Color.FromArgb(0xD0, 0xD0, 0xD0);
     static Color JudgeColor(string j) { return j == "OK" ? OkG : j == "NG" ? NgR : Gry; }
 
@@ -137,7 +138,7 @@ public partial class Surface
             float uy = y + 396 + sb, uh = H - Margin - uy; BoxLine(g, new RectangleF(x, uy, PW, uh));
             VisionProcCfg pc = f != null && f.Proc >= 0 ? VisionCfg.P[f.Proc] : null; bool bright = pc != null && pc.Contour == 0;
             Tx(g, Lx.T("座標展開グラフ　", "Unfolded graph  ", "坐标展开图　") + (bright ? Lx.T("輝度特徴量", "brightness feature", "亮度特征量") : Lx.T("段差特徴量 D [%]", "step feature D [%]", "台阶特征量 D [%]")), 9f, Color.White, x + 5, uy + 11.5f, false, 0);
-            float px = x + 6, py = uy + 21, pw = PW - 6 - 64, ph = uh - 21 - 20 - 96; using (SolidBrush b = new SolidBrush(A(PlotBg))) g.FillRectangle(b, px, py, pw, ph);
+            float px = x + 6, py = uy + 21, pw = PW - 6 - 64, ph = uh - 21 - 20 - 110; using (SolidBrush b = new SolidBrush(A(PlotBg))) g.FillRectangle(b, px, py, pw, ph);
             if (pc != null)
             {
                 double[][] rg = VV.Ranges(pc); double a0 = Math.Floor((rg[0][0] - 8) / 10) * 10, a1 = Math.Ceiling((rg[rg.Length - 1][1] + 8) / 10) * 10; VResult R = f.R; List<VSeam> shown = R != null && R.Valid ? R.Shown() : new List<VSeam>();
@@ -184,7 +185,7 @@ public partial class Surface
             Dash(g, ColUsl, 1.2f, cx0, YC(VisionCfg.NgPct), cx0 + gw, YC(VisionCfg.NgPct), 4, 3);
             int hc = VV.Hist.Count, o0 = n - hc; List<PointF> pts = new List<PointF>(); for (int i = 0; i < hc; i++) if (!double.IsNaN(VV.ConfHist[i])) pts.Add(new PointF(cx0 + cw * (o0 + i + 0.5f), YC(VV.ConfHist[i])));
             if (pts.Count > 1) using (Pen p = new Pen(ColPv, 1.4f)) g.DrawLines(p, pts.ToArray());
-            for (int i = 0; i < hc; i++) if (VV.Hist[i] != '-' && !double.IsNaN(VV.ConfHist[i])) using (SolidBrush b = new SolidBrush(VV.Hist[i] == 'o' ? ColPv : NgR)) g.FillEllipse(b, cx0 + cw * (o0 + i + 0.5f) - 2, YC(VV.ConfHist[i]) - 2, 4, 4);
+            for (int i = 0; i < hc; i++) if (VV.Hist[i] != '-' && !double.IsNaN(VV.ConfHist[i])) using (SolidBrush b = new SolidBrush(VV.Hist[i] == 'o' ? ColPv : VV.Hist[i] == 'p' ? PartY : NgR)) g.FillEllipse(b, cx0 + cw * (o0 + i + 0.5f) - 2, YC(VV.ConfHist[i]) - 2, 4, 4);
             float lx2 = cx0 + gw + 5; Tx(g, Lx.T("真偽度 ", "Conf. ", "真伪度 ") + (hasConf ? conf.ToString("0") + "%" : "---"), 7.5f, ColPv, lx2, gy + 8, true, 0); Tx(g, VV.Hit + "/" + VV.Cnt, 7f, Color.White, lx2, gy + 21, false, 0); Tx(g, Lx.T("NG閾値 ", "NG thr ", "NG阈值 ") + VisionCfg.NgPct, 7f, ColUsl, lx2, gy + 34, true, 0);
             // 判定履歴
             float ry = gy + gh + 5, ch = 17; Tx(g, Lx.T("判定履歴", "History", "判定历史"), 8f, Color.White, x + 6, ry + ch / 2, false, 0);
@@ -193,15 +194,16 @@ public partial class Surface
                 RectangleF r = new RectangleF(cx0 + cw * i + 1.5f, ry, cw - 3, ch); int k = i - o0; char hv = k >= 0 ? VV.Hist[k] : ' ';
                 using (GraphicsPath gp = Rounded(r, 3))
                 {
-                    if (hv == 'o' || hv == 'n') { using (SolidBrush b = new SolidBrush(hv == 'o' ? OkG : NgR)) g.FillPath(b, gp); if (i == n - 1) using (Pen p = new Pen(Color.White, 1.6f)) g.DrawPath(p, gp); }
+                    if (hv == 'o' || hv == 'n' || hv == 'p') { using (SolidBrush b = new SolidBrush(hv == 'o' ? OkG : hv == 'p' ? PartY : NgR)) g.FillPath(b, gp); if (i == n - 1) using (Pen p = new Pen(Color.White, 1.6f)) g.DrawPath(p, gp); }
                     else using (Pen p = new Pen(Color.FromArgb(hv == '-' ? 0xA0 : 0x60, hv == '-' ? 0xA0 : 0x60, hv == '-' ? 0xA0 : 0x60), 1f)) g.DrawPath(p, gp);
                 }
             }
-            float ly = ry + ch + 10, lgx = cx0; string[] lab = { Lx.T("検出", "Detected", "检出"), Lx.T("未検出（NG）", "Not detected (NG)", "未检出（NG）"), Lx.T("判定対象外", "Not judged", "不判定") };
-            for (int i = 0; i < 3; i++)
+            float cly = ry + ch + 9; if (f != null && f.Calc != "") { GraphicsState gc = g.Save(); g.SetClip(new RectangleF(x + 2, cly - 7, PW - 4, 14)); Tx(g, Lx.T("計算 ", "Calc ", "计算 ") + f.Calc, 7f, Color.White, x + 6, cly, false, 0); g.Restore(gc); }
+            float ly = cly + 14, lgx = x + 6; string[] lab = { Lx.T("検出（OK）", "Detected (OK)", "检出（OK）"), Lx.T("部分検出（OK）", "Partial (OK)", "部分检出（OK）"), Lx.T("未検出（NG）", "Not detected (NG)", "未检出（NG）"), Lx.T("対象外", "Not judged", "不判定") };
+            for (int i = 0; i < 4; i++)
             {
-                RectangleF r = new RectangleF(lgx, ly - 4, 8, 8); using (GraphicsPath gp = Rounded(r, 1.5f)) { if (i < 2) using (SolidBrush b = new SolidBrush(i == 0 ? OkG : NgR)) g.FillPath(b, gp); else using (Pen p = new Pen(Color.FromArgb(0xA0, 0xA0, 0xA0), 1f)) g.DrawPath(p, gp); }
-                lgx += 11 + Tx(g, lab[i], 6.5f, Lg, lgx + 11, ly, false, 0) + 8;
+                RectangleF r = new RectangleF(lgx, ly - 4, 8, 8); using (GraphicsPath gp = Rounded(r, 1.5f)) { if (i < 3) using (SolidBrush b = new SolidBrush(i == 0 ? OkG : i == 1 ? PartY : NgR)) g.FillPath(b, gp); else using (Pen p = new Pen(Color.FromArgb(0xA0, 0xA0, 0xA0), 1f)) g.DrawPath(p, gp); }
+                lgx += 11 + Tx(g, lab[i], 6.5f, Lg, lgx + 11, ly, false, 0) + 6;
             }
             Tx(g, Lx.T("右端が最新", "newest at right", "右端为最新"), 6.5f, Lg, x + PW - 6, ly, false, 2);
         }

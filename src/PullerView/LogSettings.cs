@@ -78,10 +78,12 @@ namespace PullerView
             // ===== 中列下: 画像の保存 OK_SNAP／NG_SNAP（VisionView.ini [Snap]。V2-v10）=====
             Rectangle c4 = new Rectangle(midX, 410, midW, Height - 12 - 410); Card(g, c4, Lx.T("画像の保存（OK_SNAP／NG_SNAP）", "Image snapshots (OK_SNAP / NG_SNAP)", "图像保存（OK_SNAP／NG_SNAP）"));
             y = c4.Y;
-            Label(g, Lx.T("フォルダごとの上限枚数 [枚]（0＝無制限）", "Max files per folder (0 = unlimited)", "每个文件夹的上限张数 [张]（0＝无限制）"), x, y + 40);
+            Label(g, Lx.T("上限枚数 [枚]（0＝無制限）", "Max files per folder (0 = unlimited)", "上限张数 [张]（0＝无限制）"), x, y + 40);
             NumField fs = Field("snapmax", Lx.T("上限枚数 [枚]", "Max files", "上限张数 [张]"), delegate { return SnapCfg.MaxFiles; }, delegate (double v) { SnapCfg.MaxFiles = (int)v; }, true, new Rectangle(x, y + 58, 96, 32), 0, 1000000, 100);
             NumBox(g, fs.R, fs, null); StepBtns(g, x + 102, y + 58, fs);
-            int[] qs = { 200, 500, 1000, 2000 }; for (int i = 0; i < qs.Length; i++) { Rectangle r = new Rectangle(x + 192 + (i % 2) * 56, y + 57 + (i / 2) * 18, 52, 15); int q = qs[i]; bool on = SnapCfg.MaxFiles == q; Box(g, r, on ? SEL : Hover(r) ? BTN : FIELD, on ? CY : LINE, 5, 1); TxtC(g, q.ToString(), 7.5f, on ? CY : WH, r, false); Add(r, delegate { Set(delegate { SnapCfg.MaxFiles = q; }); }, null); }
+            Label(g, Lx.T("NG自動保存の間引き 1/N", "NG auto-save: 1 in N", "NG自动保存抽取 1/N"), x + 192, y + 40);
+            NumField fev = Field("snapevery", Lx.T("NG自動保存の間引き（N 枚に 1 枚）", "NG auto-save: 1 in N images", "NG自动保存抽取（每 N 张存 1 张）"), delegate { return SnapCfg.AutoEvery; }, delegate (double v) { SnapCfg.AutoEvery = Math.Max(1, (int)v); }, true, new Rectangle(x + 192, y + 58, 112, 32), 1, 100000, 1);
+            NumBox(g, fev.R, fev, null);
             Label(g, Lx.T("上限に達したとき", "When the limit is reached", "达到上限时"), x, y + 100);
             Segment(g, x, y + 118, 32, new[] { Lx.T("保存しない", "Do not save", "不保存"), Lx.T("古い画像から削除して保存", "Delete oldest, then save", "删除最旧的图像后保存") }, SnapCfg.OnFull, delegate (int i) { Set(delegate { SnapCfg.OnFull = i; }); }, 9f, 14);
             double sgb = SnapCfg.MaxFiles * 1216.0 * 1025 * 3 / 1e9; string sest = SnapCfg.MaxFiles == 0 ? Lx.T("無制限", "unlimited", "无限制") : (sgb < 1 ? (sgb * 1000).ToString("0") + " MB" : sgb.ToString("0.0") + " GB");

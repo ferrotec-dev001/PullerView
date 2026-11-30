@@ -68,7 +68,7 @@ namespace PullerView
             L("folder=" + CameraCfg.Folder + "          ; 相対は EXE 基準。ファイル名 YYYYMMDDHHMMSS_工程名.bmp／.jpg（受け取った形式のまま保存）");
             L("max_files=" + CameraCfg.MaxFiles + "          ; 最大保持枚数（0=無制限。超過分は古い順に削除）"); L("keep_days=" + CameraCfg.KeepDays + "          ; 保持日数（0=無効）"); L("cleanup_hours=" + CameraCfg.CleanupHours);
             L(""); L("[Snap]     ; 画像の保存（[Image] とは別のフォルダ。自動削除の対象外）。各フォルダに BMP と記録 snap.csv を置く");
-            L("enable=" + (SnapCfg.Enable ? 1 : 0)); L("auto_ng=" + (SnapCfg.AutoNg ? 1 : 0) + "               ; 1=現在の判定基準で未検出と数えた画像を、自動で ng_folder へ保存する");
+            L("enable=" + (SnapCfg.Enable ? 1 : 0)); L("auto_ng=" + (SnapCfg.AutoNg ? 1 : 0) + "               ; 1=現在の判定基準で未検出と数えた画像を、自動で ng_folder へ保存する"); L("auto_ng_every=" + SnapCfg.AutoEvery + "         ; 自動保存の間引き: 対象の画像 N 枚につき 1 枚だけ保存する（1=すべて保存）"); L("auto_ng_partial=" + (SnapCfg.AutoPartial ? 1 : 0) + "       ; 1=部分検出（晶線の一部だけ検出）の画像も自動保存する／0=未検出の画像だけ");
             L("ng_folder=" + SnapCfg.NgFolder + "      ; 自動保存と「NGへ保存」ボタンの保存先。相対は EXE 基準"); L("ok_folder=" + SnapCfg.OkFolder + "      ; 「OKへ保存」ボタンの保存先");
             L("max_files=" + SnapCfg.MaxFiles + "         ; フォルダごとの上限枚数（0=無制限）。フルサイズ画像は 1 枚約 15 MB、1/2 サイズは約 3.7 MB");
             L("on_full=" + SnapCfg.OnFullN[SnapCfg.OnFull] + "            ; 上限に達したとき: stop（保存しない。古い画像を残す）／delete_oldest（古い画像から削除して保存）");
@@ -120,7 +120,7 @@ namespace PullerView
                 CameraCfg.XgxStableMs = I(d, "stable_ms", CameraCfg.XgxStableMs, 0, 60000); CameraCfg.XgxScanMs = I(d, "scan_ms", CameraCfg.XgxScanMs, 20, 60000); if (CameraCfg.XgxStableMs == 1000 && CameraCfg.XgxScanMs == 500) { CameraCfg.XgxStableMs = 100; CameraCfg.XgxScanMs = 50; M.Log("VisionView: stable_ms／scan_ms が旧既定値（1000／500）のため、新しい既定値（100／50）に置き換えました"); } CameraCfg.XgxDetailed = I(d, "detailed_log", CameraCfg.XgxDetailed ? 1 : 0, 0, 1) == 1;
                 d = ini.Section("Image"); CameraCfg.Save = I(d, "save", CameraCfg.Save ? 1 : 0, 0, 1) == 1; string sm = V(d, "save_mode"); if (sm != null) CameraCfg.SaveMode = sm.ToLowerInvariant() == "thin" ? 1 : 0; CameraCfg.SaveEvery = I(d, "save_every", CameraCfg.SaveEvery, 1, 100000);
                 string fo = V(d, "folder"); if (!string.IsNullOrEmpty(fo)) CameraCfg.Folder = fo; CameraCfg.MaxFiles = I(d, "max_files", CameraCfg.MaxFiles, 0, 10000000); CameraCfg.KeepDays = I(d, "keep_days", CameraCfg.KeepDays, 0, 36500); CameraCfg.CleanupHours = I(d, "cleanup_hours", CameraCfg.CleanupHours, 1, 1000);
-                d = ini.Section("Snap"); SnapCfg.Enable = I(d, "enable", SnapCfg.Enable ? 1 : 0, 0, 1) == 1; SnapCfg.AutoNg = I(d, "auto_ng", SnapCfg.AutoNg ? 1 : 0, 0, 1) == 1; fo = V(d, "ng_folder"); if (!string.IsNullOrEmpty(fo)) SnapCfg.NgFolder = fo; fo = V(d, "ok_folder"); if (!string.IsNullOrEmpty(fo)) SnapCfg.OkFolder = fo; SnapCfg.MaxFiles = I(d, "max_files", SnapCfg.MaxFiles, 0, 10000000); SnapCfg.OnFull = Idx(SnapCfg.OnFullN, V(d, "on_full"), SnapCfg.OnFull); /* 設定画面: ログ設定タブ */ VisionSnap.Recount();
+                d = ini.Section("Snap"); SnapCfg.Enable = I(d, "enable", SnapCfg.Enable ? 1 : 0, 0, 1) == 1; SnapCfg.AutoNg = I(d, "auto_ng", SnapCfg.AutoNg ? 1 : 0, 0, 1) == 1; SnapCfg.AutoEvery = I(d, "auto_ng_every", SnapCfg.AutoEvery, 1, 100000); SnapCfg.AutoPartial = I(d, "auto_ng_partial", SnapCfg.AutoPartial ? 1 : 0, 0, 1) == 1; fo = V(d, "ng_folder"); if (!string.IsNullOrEmpty(fo)) SnapCfg.NgFolder = fo; fo = V(d, "ok_folder"); if (!string.IsNullOrEmpty(fo)) SnapCfg.OkFolder = fo; SnapCfg.MaxFiles = I(d, "max_files", SnapCfg.MaxFiles, 0, 10000000); SnapCfg.OnFull = Idx(SnapCfg.OnFullN, V(d, "on_full"), SnapCfg.OnFull); /* 設定画面: ログ設定タブ */ VisionSnap.Recount();
                 d = ini.Section("Playback"); fo = V(d, "folder"); if (!string.IsNullOrEmpty(fo)) CameraCfg.PlayFolder = fo; CameraCfg.PlayMs = I(d, "interval_ms", CameraCfg.PlayMs, 50, 600000); CameraCfg.PlayLoop = I(d, "loop", CameraCfg.PlayLoop ? 1 : 0, 0, 1) == 1;
                 for (int i = 0; i < VisionCfg.P.Length; i++)
                 {
@@ -182,7 +182,7 @@ namespace PullerView
     /// <summary>画面に出す 1 枚分の結果。</summary>
     public class VFrame
     {
-        public Bitmap Disp; public byte[] Raw; /* 受信したままの BMP（OK_SNAP／NG_SNAP への保存用。最新の 1 枚だけ保持） */ public bool AutoNg, SavedOk, SavedNg; public bool Framed, Located, Sharpened; public Rectangle Win; /* 探索枠を使ったとき: 解析した切り出し範囲（元画像の画素）。R と Disp の座標はこの切り出しの中の座標 */ /* AutoNg＝現在の判定基準で未検出と数えた画像（NG_SNAP への自動保存の対象） */ public VResult R; public string Name = ""; public DateTime Time; public int Proc = -1; public string ProcName = ""; public char St = ' '; public string Comment = ""; public double HiddenDeg = double.NaN; public double DispScale = 1;
+        public Bitmap Disp; public byte[] Raw; /* 受信したままの BMP（OK_SNAP／NG_SNAP への保存用。最新の 1 枚だけ保持） */ public bool AutoNg, SavedOk, SavedNg; public string Calc = ""; /* 計算経過（V2-v16） */ public int Meas, HitN; /* この画像で数えた晶線の数（期待）と、そのうち検出できた数 */ public bool Framed, Located, Sharpened; public Rectangle Win; /* 探索枠を使ったとき: 解析した切り出し範囲（元画像の画素）。R と Disp の座標はこの切り出しの中の座標 */ /* AutoNg＝現在の判定基準で未検出と数えた画像（NG_SNAP への自動保存の対象） */ public VResult R; public string Name = ""; public DateTime Time; public int Proc = -1; public string ProcName = ""; public char St = ' '; public string Comment = ""; public double HiddenDeg = double.NaN; public double DispScale = 1;
     }
 
     /// <summary>VisionView の実行部（静的）。</summary>
@@ -235,14 +235,14 @@ namespace PullerView
             f.HiddenDeg = double.NaN;
             if (p.Range2 && degs.Count == 0 && hrShow.Last != null) { double? phi = hrShow.Predict(t); if (phi != null) for (int k = -2; k < 5; k++) { double a = phi.Value + Pitch * k; if (a >= p.R1b && a <= p.R2a) { f.HiddenDeg = a; break; } } }
             hrShow.Update(t, degs);
-            char st = hr.Update(t, degs); f.St = st; int meas = 0, hit = 0; bool counting = t >= VisionCfg.DelaySec; double margin = p.MarginDeg, tol = VisionCfg.TolDeg; double[][] rg = Ranges(p);
+            char st = hr.Update(t, degs); f.St = st; int meas = 0, hit = 0; string expS = ""; bool counting = t >= VisionCfg.DelaySec; double margin = p.MarginDeg, tol = VisionCfg.TolDeg; double[][] rg = Ranges(p);
             int secs = (int)Math.Round(t - (lastDet != null ? lastDet.Value : 0));
             if (st == 'D')
             {
                 VSeam s0 = seams[0]; foreach (VSeam s in seams) if (s.D > s0.D) s0 = s;
                 List<double> exp = new List<double>(); exp.Add(s0.Deg);
                 foreach (int k in new int[] { -3, -2, -1, 1, 2, 3 }) { double a = s0.Deg + Pitch * k; bool inr = false; foreach (double[] r in rg) if (r[0] + margin <= a && a <= r[1] - margin) inr = true; if (inr) exp.Add(a); }
-                meas = exp.Count; foreach (double e in exp) { bool any = false; foreach (VSeam s in seams) if (Math.Abs(s.Deg - e) <= tol) any = true; if (any) hit++; }
+                meas = exp.Count; foreach (double e in exp) expS += (expS.Length > 0 ? "・" : "") + Math.Round(e).ToString("0") + "°"; foreach (double e in exp) { bool any = false; foreach (VSeam s in seams) if (Math.Abs(s.Deg - e) <= tol) any = true; if (any) hit++; }
                 StringBuilder ds = new StringBuilder(); foreach (VSeam s in seams) { if (ds.Length > 0) ds.Append("・"); ds.Append(Math.Round(s.Deg).ToString("0") + "°"); }
                 f.Comment = Lx.T("晶線を検出しました（" + ds + "）", "Seam line detected (" + ds + ")", "已检出晶线（" + ds + "）");
                 if (lostFlag) { Ev(Dev + Lx.T(pn + "の晶線を再び検出しました。", pn + ": the seam line has been detected again.", pn + "再次检出晶线。"), 0, pn); lostFlag = false; }
@@ -261,7 +261,8 @@ namespace PullerView
             }
             else f.Comment = lastDet != null ? Lx.T("晶線がシールドに隠れているため判定していません（最後の検出から " + secs + " 秒）", "Not judged: the seam line is behind the heat shield (" + secs + " s since last detection)", "晶线被热屏遮挡，暂不判定（距上次检出 " + secs + " 秒）")
                                              : Lx.T("晶線がシールドに隠れているため判定していません（検出待ち " + secs + " 秒）", "Not judged: the seam line is behind the heat shield (waiting for detection, " + secs + " s)", "晶线被热屏遮挡，暂不判定（等待检出 " + secs + " 秒）");
-            f.AutoNg = counting && meas > 0 && hit < meas;   // 判定に数えた画像のうち、あるはずの晶線を検出できなかったもの（待機中・シールド遮蔽・対象外工程は含まない）
+            f.Meas = meas; f.HitN = hit; bool partial = st == 'D' && hit < meas;
+            f.AutoNg = counting && meas > 0 && hit < meas && (!partial || SnapCfg.AutoPartial);   // 判定に数えた画像のうち、あるはずの晶線を検出できなかったもの（待機中・シールド遮蔽・対象外工程は含まない）
             if (counting && meas > 0) { for (int i = 0; i < meas; i++) q.Add(i < hit); int n = Math.Max(1, VisionCfg.TruthN); if (q.Count > n) q.RemoveRange(0, q.Count - n); }
             if (!counting) { int rem = (int)Math.Ceiling(VisionCfg.DelaySec - t); string ts = (rem / 60) + ":" + (rem % 60).ToString("00"); f.Comment = Lx.T("待機中（検出開始まで残り " + ts + "）", "Waiting (" + ts + " until judgement starts)", "待机中（距检出开始还有 " + ts + "）") + "　" + f.Comment; }
             int h = 0; foreach (bool b in q) if (b) h++; Hit = h; Cnt = q.Count; Conf = q.Count > 0 ? 100.0 * h / q.Count : double.NaN;
@@ -274,7 +275,18 @@ namespace PullerView
                 else Ev(Dev + Lx.T(pn + "の晶線の真偽度が" + cf + "%に戻りました（検出" + Hit + "回／測定" + Cnt + "回）。", pn + ": seam-line confidence has returned to " + cf + "% (" + Hit + " detected / " + Cnt + " measured).", pn + "的晶线真伪度已恢复到" + cf + "%（检出" + Hit + "次／测定" + Cnt + "次）。"), 3, pn);
                 Judge = nw;
             }
-            Hist.Add(!counting ? '-' : st == 'D' ? 'o' : st == 'N' ? 'n' : '-'); ConfHist.Add(Conf); while (Hist.Count > HistN) { Hist.RemoveAt(0); ConfHist.RemoveAt(0); }
+            {   // 計算経過（V2-v16）: この画像で数えた晶線 → 直近 N 回の集計 → 判定
+                int nn = Math.Max(1, VisionCfg.TruthN); string now, tot;
+                if (st == 'D') now = Lx.T("今回 " + hit + "/" + meas + "本（期待 " + expS + "）", "This image " + hit + "/" + meas + " (expected " + expS + ")", "本次 " + hit + "/" + meas + "条（预期 " + expS + "）");
+                else if (st == 'N') now = Lx.T("今回 0/1本（未検出）", "This image 0/1 (not detected)", "本次 0/1条（未检出）");
+                else now = Lx.T("今回 数えない（シールド遮蔽）", "This image not counted (shield)", "本次不计数（热屏遮挡）");
+                if (!counting) tot = Lx.T("待機中のため数えない", "not counted while waiting", "待机中不计数");
+                else if (Cnt == 0) tot = Lx.T("直近 0 回", "last 0", "最近 0 次");
+                else tot = Lx.T("直近 " + Hit + "/" + Cnt + " = " + Conf.ToString("0") + "%", "last " + Hit + "/" + Cnt + " = " + Conf.ToString("0") + "%", "最近 " + Hit + "/" + Cnt + " = " + Conf.ToString("0") + "%")
+                    + (Cnt >= nn ? (Conf >= VisionCfg.NgPct ? " ≥ " : " < ") + VisionCfg.NgPct + "% → " + (Conf >= VisionCfg.NgPct ? "OK" : "NG") : Lx.T("（" + nn + " 回たまるまで判定しない）", " (no judgement until " + nn + ")", "（满 " + nn + " 次前不判定）"));
+                f.Calc = now + " → " + tot;
+            }
+            Hist.Add(!counting ? '-' : st == 'D' ? (hit < meas ? 'p' : 'o') : st == 'N' ? 'n' : '-'); ConfHist.Add(Conf); while (Hist.Count > HistN) { Hist.RemoveAt(0); ConfHist.RemoveAt(0); }
         }
 
         // ---- BMP の読取りと表示用画像
