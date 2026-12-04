@@ -39,6 +39,7 @@ namespace PullerView
             L("crystal_orientation=" + OrN[VisionCfg.Orient] + "  ; 100=4 本・90° / 111=3 本・120° / 110=2 本・180°");
             L("truth_n=" + VisionCfg.TruthN + "             ; 真偽度の測定窓 N（直近 N 回。判定対象外の画像は数えない）");
             L("ng_threshold_pct=" + VisionCfg.NgPct + "    ; 真偽度がこの値を下回ると NG（同じ値は OK）");
+            L("meas_stale_sec=" + VV.StaleSec + "    ; SPC ログ用: この秒数を超えて新しい画像が届かないとき、晶線解析を「計測停止中」として記録する");
             L("judge_delay_sec=" + VisionCfg.DelaySec + "    ; 検出開始時間 [秒]。工程切替からこの時間はカウント・判定しない。ファイル再生での確認は 0 にする");
             L("tolerance_deg=" + VisionCfg.TolDeg + "        ; 期待位置の許容角度 [°]");
             L("pair_tol_deg=" + N(PairTol) + "        ; 組（pair）判定の角度差の許容 [°]");
@@ -109,7 +110,7 @@ namespace PullerView
                 VisionCfg.Enable = I(d, "enable", VisionCfg.Enable ? 1 : 0, 0, 1) == 1; VisionCfg.Source = Idx(SrcN, V(d, "source"), VisionCfg.Source); VisionCfg.ProcSource = Idx(PsN, V(d, "process_source"), VisionCfg.ProcSource);
                 string mp = V(d, "manual_process"); for (int i = 0; i < VisionCfg.P.Length; i++) if (string.Equals(VisionCfg.P[i].Name, mp, StringComparison.OrdinalIgnoreCase)) VisionCfg.Proc = i;
                 VisionCfg.Orient = Idx(OrN, V(d, "crystal_orientation"), VisionCfg.Orient); VisionCfg.TruthN = I(d, "truth_n", VisionCfg.TruthN, 1, 1000); VisionCfg.NgPct = I(d, "ng_threshold_pct", VisionCfg.NgPct, 0, 100);
-                VisionCfg.DelaySec = I(d, "judge_delay_sec", VisionCfg.DelaySec, 0, 86400); VisionCfg.TolDeg = I(d, "tolerance_deg", VisionCfg.TolDeg, 1, 45); PairTol = Dn(d, "pair_tol_deg", PairTol); Aspect = Dn(d, "ring_aspect", Aspect); if (Aspect < 0.3 || Aspect > 1.5) Aspect = 0.93;
+                VisionCfg.DelaySec = I(d, "judge_delay_sec", VisionCfg.DelaySec, 0, 86400); VV.StaleSec = I(d, "meas_stale_sec", VV.StaleSec, 1, 86400); VisionCfg.TolDeg = I(d, "tolerance_deg", VisionCfg.TolDeg, 1, 45); PairTol = Dn(d, "pair_tol_deg", PairTol); Aspect = Dn(d, "ring_aspect", Aspect); if (Aspect < 0.3 || Aspect > 1.5) Aspect = 0.93;
                 Pane = I(d, "pane", Pane ? 1 : 0, 0, 1) == 1; Gain = Dn(d, "display_gain", Gain); Gamma = Dn(d, "display_gamma", Gamma); if (Gain <= 0) Gain = 1; if (Gamma <= 0) Gamma = 1;
                 d = ini.Section("Camera"); string ip = V(d, "ip"); IPAddress a; if (ip != null && IPAddress.TryParse(ip, out a) && a.AddressFamily == AddressFamily.InterNetwork) { byte[] ab = a.GetAddressBytes(); for (int i = 0; i < 4; i++) CameraCfg.Ip[i] = ab[i]; }
                 CameraCfg.Port = I(d, "port", CameraCfg.Port, 1, 65535); string dl = V(d, "delimiter"); if (dl != null) CameraCfg.Delimiter = dl.Replace("+", "").ToUpperInvariant() == "CRLF" ? 1 : 0; CameraCfg.CameraNo = I(d, "camera_no", CameraCfg.CameraNo, 0, 4);
@@ -185,11 +186,26 @@ namespace PullerView
         public Bitmap Disp; public byte[] Raw; /* 受信したままの BMP（OK_SNAP／NG_SNAP への保存用。最新の 1 枚だけ保持） */ public bool AutoNg, SavedOk, SavedNg; public string Calc = ""; /* 計算経過（V2-v16） */ public int Meas, HitN; /* この画像で数えた晶線の数（期待）と、そのうち検出できた数 */ public bool Framed, Located, Sharpened; public Rectangle Win; /* 探索枠を使ったとき: 解析した切り出し範囲（元画像の画素）。R と Disp の座標はこの切り出しの中の座標 */ /* AutoNg＝現在の判定基準で未検出と数えた画像（NG_SNAP への自動保存の対象） */ public VResult R; public string Name = ""; public DateTime Time; public int Proc = -1; public string ProcName = ""; public char St = ' '; public string Comment = ""; public double HiddenDeg = double.NaN; public double DispScale = 1;
     }
 
+    /// <summary>SPC 判定ログ（DataLog）へ渡す晶線解析の 1 行分。Stop: ""=計測中 OFF=機能 OFF PROC=対象外工程 WAIT=検出開始待ち・判定回数不足 SHIELD=シールド遮蔽 NOIMAGE=画像が届かない。</summary>
+    public struct VisionLogRow { public string State, Stop; public bool Meas; public double Conf, ConfHold; public int Ng, NgHold, Hit, Cnt; }
+
     /// <summary>VisionView の実行部（静的）。</summary>
     public static class VV
     {
         public static readonly object Lk = new object();
         public static VFrame Cur;                                         // 最新の 1 枚（Lk で保護）
+        // ---- SPC 判定ログ用（V2-v17）: 最後の画像を数えたか、最後に得た真偽度・NG（計測停止中も保持。工程が変わっても消さない）
+        public static bool LogTest;   // --vision-test（解析スレッド無し）でも値を確認できるようにする
+        public static int StaleSec = 60; static string frameStop = "NOIMAGE"; static DateTime frameAt = DateTime.MinValue; static double holdConf = double.NaN; static int holdNg = -1;
+        public static VisionLogRow LogRow(DateTime now)
+        {
+            lock (Lk)
+            {
+                VisionLogRow r = new VisionLogRow(); r.State = Judge; r.Hit = Hit; r.Cnt = Cnt; r.Conf = Conf; r.Ng = Judge == "NG" ? 1 : Judge == "OK" ? 0 : -1; r.ConfHold = holdConf; r.NgHold = holdNg;
+                r.Stop = !VisionCfg.Enable || (worker == null && !LogTest) ? "OFF" : frameAt == DateTime.MinValue || (now - frameAt).TotalSeconds > StaleSec ? "NOIMAGE" : frameStop != "" ? frameStop : double.IsNaN(Conf) ? "WAIT" : "";
+                r.Meas = r.Stop == ""; return r;
+            }
+        }
         public static string Judge = "OFF";                               // WAIT／OK／NG／OFF（対象外・機能 OFF）
         public static double Conf = double.NaN; public static int Hit, Cnt; public static long Frames, Dropped; public static double LastMs;
         public static readonly List<char> Hist = new List<char>(); public static readonly List<double> ConfHist = new List<double>(); public const int HistN = 15;
@@ -225,6 +241,7 @@ namespace PullerView
         static void JudgeFrame(VFrame f, int interval)
         {
             int proc = f.Proc; if (proc != curProc) ResetJudge(proc);
+            frameAt = DateTime.Now; frameStop = "PROC";
             if (proc < 0) { f.Comment = Lx.T("この工程は晶線解析の対象外です", "This process is not subject to seam analysis", "该工序不在晶线解析范围内"); return; }
             VisionProcCfg p = VisionCfg.P[proc]; string pn = p.Name;
             // 時刻: 画像の時刻を使う。再生の折返しなどで時刻が戻ったときは再生間隔だけ進める
@@ -286,6 +303,7 @@ namespace PullerView
                     + (Cnt >= nn ? (Conf >= VisionCfg.NgPct ? " ≥ " : " < ") + VisionCfg.NgPct + "% → " + (Conf >= VisionCfg.NgPct ? "OK" : "NG") : Lx.T("（" + nn + " 回たまるまで判定しない）", " (no judgement until " + nn + ")", "（满 " + nn + " 次前不判定）"));
                 f.Calc = now + " → " + tot;
             }
+            frameStop = !counting ? "WAIT" : meas > 0 ? "" : "SHIELD"; if (Cnt > 0) holdConf = Conf; if (Judge == "OK" || Judge == "NG") holdNg = Judge == "NG" ? 1 : 0;
             Hist.Add(!counting ? '-' : st == 'D' ? (hit < meas ? 'p' : 'o') : st == 'N' ? 'n' : '-'); ConfHist.Add(Conf); while (Hist.Count > HistN) { Hist.RemoveAt(0); ConfHist.RemoveAt(0); }
         }
 

@@ -82,7 +82,7 @@ public class Settings
                 ";          xaxis_mode=0:共通(xaxis_max_mm) 1:工程別(xaxis_max_<工程名>) 2:自動拡張(xaxis_step_mm ごとに伸長)  xaxis_step_mm=自動拡張の単位[mm]",
                 ";          taxis_max_min=結晶長さの無い工程の時間軸最大[分]（超過でスクロール）  taxis_span_min=時間軸目盛[分](0=自動)  length_procs=結晶長さ軸にする工程（カンマ区切り）",
                 "; [Log]    csv=1:生データを CSV に記録  csv_dir=ログ保存フォルダ（相対は EXE 基準。CSV・PullerView.log・工程切替キャプチャ JPG・退避 ZIP をすべてここに置く）  csv_encoding=utf-8(BOM付き・既定)/utf-16/shift_jis",
-                ";          csv_zip=1:前日以前の PV_yyyyMMdd.csv を翌日に PV_yyyyMMdd.zip へ圧縮（CSV は削除）  csv_keep_days=保存日数（既定 90。超過した ZIP/CSV を自動削除）",
+                ";          csv_zip=1:前日以前の SPC_yyyyMMdd.csv を翌日に SPC_yyyyMMdd.zip へ圧縮（CSV は削除）  csv_keep_days=保存日数（既定 90。超過した ZIP/CSV を自動削除）",
                 ";          event_max_kb=イベントログ（yyyyMMdd_event.log）1 ファイルの上限 kB（既定 200。超えたら _2, _3 …）  [Device] name=装置名称（イベント文の先頭に付ける）",
                 ";          動作ログ PullerView.log も同じ設定で日付が変わると csv_dir\\PullerView_yyyyMMdd.zip へ退避し、保存日数を超えた分を削除",
                 ";          proc_mode=auto:Remoting の工程に追従 / manual:manual_proc の工程を固定表示  manual_proc=手動時の工程名（NECK/BODY など）",
@@ -599,7 +599,7 @@ public static class M
             if (rm > 0 && c.N == 1) Log("結晶長さが戻った（メルトバック）: " + x.ToString("0.0") + " mm。生データ " + rm + " 点を全て削除してグラフを描き直し");
             LastSample = sm; s.Raw = EvalCond(c.JudgeCond, sm) && x >= c.JudgeFrom ? Classify(pv.Value, sv ?? double.NaN, c) : St.Skip; Judge(c, s);   // v46: 判定開始 X 軸値（judge_from）未満は判定対象外
         }
-        if (sm.IoBit != null) DataLog.Write(sm);   // 生データ CSV（炉ログ相当）
+        DataLog.Write(sm.Time, sm.Process);   // SPC 判定ログ CSV（V2-v17。生データ PV_ は廃止）
         Fire();
     }
     /// <summary>通信監視（UI タイマーから毎秒）。3 秒以上サンプルが無ければ通信断扱い。</summary>
@@ -639,6 +639,7 @@ public static class M
             s.Add(x, pv, sv, LengthAxis); s.LastPv = pv; s.LastSv = sv;
             s.Raw = Classify(pv, sv, c); Judge(c, s);
         }
+        DataLog.Write(DateTime.Now, Procs[Proc]);   // 模擬データでも SPC 判定ログを残す（動作確認用）
         Fire();
     }
 

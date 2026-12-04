@@ -49,6 +49,7 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="DefaultFiles.cs" />
     <Compile Include="Forms.cs" />
     <Compile Include="GraphSettings.cs" />
     <Compile Include="WindowSettings.cs" />
@@ -82,6 +83,27 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Resources\frmAutoStatus.png" />
+    <!-- V2-v17: 設定ファイルの既定値。EXE と同じフォルダに無いときだけ DefaultFiles.cs が書き出す -->
+    <EmbeddedResource Include="..\..\config\PullerView.ini">
+      <Link>Defaults\PullerView.ini</Link>
+      <LogicalName>PullerView.Defaults.PullerView.ini</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\config\DataSetting.ini">
+      <Link>Defaults\DataSetting.ini</Link>
+      <LogicalName>PullerView.Defaults.DataSetting.ini</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\config\VisionView.ini">
+      <Link>Defaults\VisionView.ini</Link>
+      <LogicalName>PullerView.Defaults.VisionView.ini</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\config\McMeta.ini">
+      <Link>Defaults\McMeta.ini</Link>
+      <LogicalName>PullerView.Defaults.McMeta.ini</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\..\config\ZrMap.ini">
+      <Link>Defaults\ZrMap.ini</Link>
+      <LogicalName>PullerView.Defaults.ZrMap.ini</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
   <ItemGroup>
     <None Include="app.config" />

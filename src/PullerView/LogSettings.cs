@@ -42,8 +42,8 @@ namespace PullerView
             TextRow(g, devBox, new Rectangle(x, y + 58, colW - 32, 36), s.Device);
             TxtW(g, Lx.T("イベント文の先頭に付けます（例: Y10 液面位置が UCL 50.5mm を超えました）  PullerView.ini [Device] name", "Prefixed to event messages (e.g. Y10 Melt level exceeded UCL 50.5mm).  PullerView.ini [Device] name", "加在事件文本开头（例: Y10 液面位置超过了 UCL 50.5mm）  PullerView.ini [Device] name"), 7.5f, GR, new Rectangle(x, y + 100, colW - 32, 36));
             Txt(g, Lx.T("※ 文字入力は欄をタップしてキーボードで入力", "※ Tap the field and type with the keyboard", "※ 点击输入栏后用键盘输入"), 7.5f, GR, x, y + 140, false);
-            // ===== 左列: 生データ CSV =====
-            Rectangle c2 = new Rectangle(12, 194, colW, Height - 12 - 194); Card(g, c2, Lx.T("生データ CSV（毎秒）", "Raw data CSV (every second)", "原始数据 CSV（每秒）"));
+            // ===== 左列: SPC 判定ログ CSV（V2-v17。生データ PV_ は廃止）=====
+            Rectangle c2 = new Rectangle(12, 194, colW, Height - 12 - 194); Card(g, c2, Lx.T("SPC 判定ログ CSV（毎秒）", "SPC judgement log CSV (every second)", "SPC 判定日志 CSV（每秒）"));
             y = c2.Y;
             Txt(g, Lx.T("CSV に記録する", "Record to CSV", "记录到 CSV"), 9.5f, WH, x, y + 44, false);
             Rectangle tg = new Rectangle(c2.Right - 16 - 56, y + 42, 56, 26); Toggle(g, tg, s.CsvLog); Add(tg, delegate { Set(delegate { s.CsvLog = !s.CsvLog; }); }, null);
@@ -58,7 +58,7 @@ namespace PullerView
             NumField fk = Field("keep", Lx.T("保存日数 [日]", "Keep days", "保存天数 [天]"), delegate { return s.CsvKeepDays; }, delegate (double v) { s.CsvKeepDays = (int)v; }, true, new Rectangle(x, y + 270, 96, 32), 1, 3650, 1);
             NumBox(g, fk.R, fk, Lx.T("日", "days", "天")); StepBtns(g, x + 102, y + 270, fk);
             int[] qk = { 30, 90, 180, 365 }; for (int i = 0; i < qk.Length; i++) { Rectangle r = new Rectangle(x + 192 + (i % 2) * 56, y + 269 + (i / 2) * 18, 52, 15); int q = qk[i]; bool on = s.CsvKeepDays == q; Box(g, r, on ? SEL : Hover(r) ? BTN : FIELD, on ? CY : LINE, 5, 1); TxtC(g, q.ToString(), 7.5f, on ? CY : WH, r, false); Add(r, delegate { Set(delegate { s.CsvKeepDays = q; }); }, null); }
-            TxtW(g, Lx.T("ファイル: PV_yyyyMMdd.csv → 翌日 PV_yyyyMMdd.zip。動作ログ: PullerView.log → 日付が変わると PullerView_yyyyMMdd.zip", "Files: PV_yyyyMMdd.csv → next day PV_yyyyMMdd.zip. App log: PullerView.log → PullerView_yyyyMMdd.zip on date change", "文件: PV_yyyyMMdd.csv → 次日 PV_yyyyMMdd.zip。运行日志: PullerView.log → 日期变化时 PullerView_yyyyMMdd.zip"), 7.5f, GR, new Rectangle(x, y + 312, colW - 32, 48));
+            TxtW(g, Lx.T("ファイル: SPC_yyyyMMdd.csv → 翌日 SPC_yyyyMMdd.zip。動作ログ: PullerView.log → 日付が変わると PullerView_yyyyMMdd.zip", "Files: SPC_yyyyMMdd.csv → next day SPC_yyyyMMdd.zip. App log: PullerView.log → PullerView_yyyyMMdd.zip on date change", "文件: SPC_yyyyMMdd.csv → 次日 SPC_yyyyMMdd.zip。运行日志: PullerView.log → 日期变化时 PullerView_yyyyMMdd.zip"), 7.5f, GR, new Rectangle(x, y + 312, colW - 32, 48));
             // ===== 中列: イベントログ =====
             Rectangle c3 = new Rectangle(midX, 12, midW, 386); Card(g, c3, Lx.T("イベントログ", "Event log", "事件日志"));
             x = c3.X + 16; y = c3.Y;

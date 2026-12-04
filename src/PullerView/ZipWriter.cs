@@ -9,7 +9,7 @@ namespace PullerView
     /// <summary>
     /// .NET Framework 4.0 で動く最小 ZIP ライター（System.IO.Compression.ZipArchive は 4.5 以降のため自前実装）。
     /// Deflate（DeflateStream）＋ CRC32、ファイル名は UTF-8（汎用ビット 11）。Windows エクスプローラー／7-Zip 等で展開可。
-    /// 用途: 日次 CSV ログ（PV_yyyyMMdd.csv）の圧縮。ZIP64 非対応（4GB 未満）。
+    /// 用途: 日次 CSV ログ（SPC_yyyyMMdd.csv）の圧縮。ZIP64 非対応（4GB 未満）。
     /// </summary>
     public sealed class ZipWriter : IDisposable
     {

@@ -34,9 +34,11 @@ namespace PullerView
             AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { Crash(e.ExceptionObject); };
             Application.ThreadException += delegate(object s, System.Threading.ThreadExceptionEventArgs e) { Crash(e.Exception); };
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+            DefaultFiles.EnsureAll();   // V2-v17: 無い設定ファイルは埋め込みの既定値（config\*.ini）で作る
             { string ld = DataLog.Folder; try { System.IO.Directory.CreateDirectory(ld); } catch (Exception) { } Log.File = System.IO.Path.Combine(ld, "PullerView.log"); } Log.Startup();   // v44: 動作ログも Log フォルダ（csv_dir）へ   // v43: 前日以前の PullerView.log を退避・ZIP 化、保存期間超過分を削除
             try { FileInfo fi = new FileInfo(Log.File); if (fi.Exists && fi.Length > 5 * 1024 * 1024) { File.Copy(Log.File, Log.File + ".1", true); File.Delete(Log.File); } } catch (Exception) { }
             Log.Write("==== PullerView 起動 args=[" + string.Join(" ", args) + "] OS=" + Environment.OSVersion + " CLR=" + Environment.Version + " 64bit=" + (IntPtr.Size == 8) + " dir=" + Ini.ExeDir);
+            foreach (string dn in DefaultFiles.Notes) Log.Write("設定ファイル: " + dn);
             // 二重起動防止（1 プロセスのみ）: 既に起動していれば既存の PullerView を前面にして終了
             bool first; mutex = new System.Threading.Mutex(true, "Local\\PullerView_SingleInstance_7F3A1C2E", out first);
             if (!first)
@@ -249,7 +251,7 @@ namespace PullerView
         // ===== V2 検証: 画像フォルダを順に解析・判定し、1 枚 1 行で標準出力へ（画面なし）。PullerView.exe --vision-test <フォルダ> <工程> [delay秒]
         static void VisionTest(string[] args)
         {
-            VisionIni.Load(); VisionCfg.Enable = true; VisionCfg.ProcSource = 1; VisionCfg.Proc = Math.Max(0, Array.IndexOf(VV.ProcNames, args[2].ToUpperInvariant())); VisionCfg.DelaySec = args.Length >= 4 ? int.Parse(args[3]) : 0;
+            VisionIni.Load(); VV.LogTest = true; VisionCfg.Enable = true; VisionCfg.ProcSource = 1; VisionCfg.Proc = Math.Max(0, Array.IndexOf(VV.ProcNames, args[2].ToUpperInvariant())); VisionCfg.DelaySec = args.Length >= 4 ? int.Parse(args[3]) : 0;
             string lg = Environment.GetEnvironmentVariable("PVMOCK_LANG"); if (lg != null) M.S.Lang = int.Parse(lg);
             List<string> fs = new List<string>(); foreach (string f in System.IO.Directory.GetFiles(args[1])) if (Ferrotec.CvImageSaver40.ImgFmt.IsImage(f)) fs.Add(f); fs.Sort(StringComparer.OrdinalIgnoreCase);
             int det = 0, ng = 0, skip = 0; double ms = 0; System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
@@ -260,10 +262,17 @@ namespace PullerView
                 System.Text.StringBuilder sb = new System.Text.StringBuilder(); if (fr.R != null) foreach (VSeam s in fr.R.Seams) sb.Append(s.Deg.ToString("0.0", ci) + ":" + s.D.ToString("0.00", ci) + " ");
                 if (fr.St == 'D') det++; else if (fr.St == 'N') ng++; else skip++; ms += fr.R != null ? fr.R.Ms : 0;
                 Console.WriteLine(n + "\t" + (fr.R != null && fr.R.Valid ? "valid" : "invalid") + "\t" + (fr.R != null && fr.R.Detected ? "DET" : "-") + "\t" + fr.St + "\t" + (double.IsNaN(VV.Conf) ? "" : VV.Conf.ToString("0", ci)) + "\t" + VV.Cnt + "\t" + VV.Judge + "\t" + (fr.R != null ? fr.R.Cx.ToString("0.0", ci) + "," + fr.R.Cy.ToString("0.0", ci) + "," + fr.R.A.ToString("0.0", ci) + "," + fr.R.B.ToString("0.0", ci) : "") + "\t" + sb.ToString().Trim() + "\t" + (fr.R != null ? fr.R.Ms.ToString("0", ci) : ""));
+                { VisionLogRow lr = VV.LogRow(DateTime.Now); Console.WriteLine("#spc\t" + n + "\t" + SpcText(lr, ci)); }   // V2-v17: SPC 判定ログへ出る晶線解析の値（確認用）
             }
             VV.FlushEvents();
+            { VisionLogRow lr = VV.LogRow(DateTime.Now.AddSeconds(VV.StaleSec + 1)); Console.WriteLine("#spc\t(画像が " + VV.StaleSec + " 秒を超えて届かないとき)\t" + SpcText(lr, ci)); }
             Console.WriteLine("# images " + fs.Count + " DET " + det + " NG " + ng + " SKIP " + skip + " avg_ms " + (fs.Count > 0 ? (ms / fs.Count).ToString("0", ci) : "-") + " judge " + VV.Judge);
             lock (EventLog.Items) foreach (PvEvent e in EventLog.Items) Console.WriteLine("# event " + e.Text);
+        }
+        static string SpcText(VisionLogRow v, System.Globalization.CultureInfo ci)
+        {
+            return "State=" + v.State + " Meas=" + (v.Meas ? 1 : 0) + " Stop=" + v.Stop + " Conf_Hold=" + (double.IsNaN(v.ConfHold) ? "" : v.ConfHold.ToString("0.#", ci)) + " Conf_Stop=" + (v.Meas ? v.Conf.ToString("0.#", ci) : "-1")
+                + " NG_Hold=" + (v.NgHold < 0 ? "" : v.NgHold.ToString()) + " NG_Stop=" + (v.Meas && v.Ng >= 0 ? v.Ng.ToString() : "-1") + " Hit/Cnt=" + v.Hit + "/" + v.Cnt;
         }
         // ===== 描画検証: 設定ウィンドウを PNG 出力（PVMOCK_LANG=0/1/2, PVMOCK_TAB=0/1）=====
         static void RenderSettings(string[] args)

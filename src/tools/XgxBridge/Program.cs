@@ -198,6 +198,8 @@ namespace PullerView.XgxBridge
         const uint LOAD_WITH_ALTERED_SEARCH_PATH = 0x8;
         /// <summary>動作を確認した Vapi.Net.dll の版（先頭 2 桁）。</summary>
         internal const string VerifiedVapiVersion = "3.7.";
+        /// <summary>使用する API がすべて揃っていることを確認した版（Windows 7 で動かせる旧版。実機での接続は未確認）。</summary>
+        internal const string LegacyVapiVersion = "1.0.";
 
         // ===== V2-v4: 読み込めない原因・異常終了の原因を調べるための処理 =====
         /// <summary>DLL のインポート表（通常・遅延）から、必要とする DLL の名前を読む。</summary>
@@ -256,7 +258,9 @@ namespace PullerView.XgxBridge
             if (bad.Count == 0) return " 必要な DLL を 1 つずつ調べましたが、読み込めないものは見つかりませんでした。";
             string all = string.Join("、", bad.ToArray()), low = all.ToLowerInvariant(); bool vc = false;
             foreach (string k in new[] { "mfc140", "msvcp140", "vcruntime140", "vcomp140", "concrt140", "api-ms-win-crt" }) if (low.Contains(k)) vc = true;
-            return " 読み込めない DLL: " + all + "。" + (vc ? "これらは Visual C++ 2015-2022 再頒布可能パッケージ (x86) に含まれます。この PC に x86 版（Vapi.Net.dll 3.7 は 14.44 以降）をインストールしてください。" : "");
+            bool vc12 = false; foreach (string k in new[] { "mfc120", "msvcp120", "msvcr120", "vcomp120" }) if (low.Contains(k)) vc12 = true;
+            return " 読み込めない DLL: " + all + "。" + (vc ? "これらは Visual C++ 2015-2022 再頒布可能パッケージ (x86) に含まれます。この PC に x86 版（Vapi.Net.dll 3.7 は 14.44 以降）をインストールしてください。" : "")
+                + (vc12 ? "mfc120／msvcp120／msvcr120 は Visual C++ 2013 再頒布可能パッケージ (x86) に含まれます（Vapi.Net.dll 1.0 が使用）。この PC に x86 版をインストールしてください。" : "");
         }
         /// <summary>このプロセスに読み込まれている DLL のうち、Windows 標準以外と Visual C++ のランタイムを詳細ログへ出す（異常終了時に、どの DLL がどこから読み込まれたかを残す）。</summary>
         internal static void LogModules()
@@ -355,7 +359,8 @@ namespace PullerView.XgxBridge
 
             // V2-v4: 異常終了したときの手がかりを残す（版、読み込まれた DLL、作業フォルダへ書き込めるか）
             string ver = FileVer(vapiDll);
-            if (ver != "" && !ver.StartsWith(VerifiedVapiVersion)) Out.Log("WARN", "Vapi.Net.dll のバージョンは " + ver + " です。動作を確認した版は 3.7.0.0 だけです。");
+            if (ver.StartsWith(LegacyVapiVersion)) Out.Log("INFO", "Vapi.Net.dll のバージョンは " + ver + " です（Windows 7 で動かせる旧版）。使用する API は揃っています。XG-X 実機との接続を確認した版は 3.7.0.0 です。");
+            else if (ver != "" && !ver.StartsWith(VerifiedVapiVersion)) Out.Log("WARN", "Vapi.Net.dll のバージョンは " + ver + " です。動作を確認した版は 3.7.0.0 だけです。");
             LogModules();
             if (!CanWrite(vapiDir)) Out.Log("DEBUG", "Vapi.Net.dll のフォルダ（エンジンの作業フォルダ）には書き込めません: " + vapiDir);
             if (o.Check) { Out.State("STOPPED", "確認: Vapi.Net.dll " + ver + " と必要な DLL を読み込めました（" + vapiDir + "）"); return 0; }
