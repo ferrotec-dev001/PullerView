@@ -46,6 +46,8 @@ namespace Ferrotec.CvImageSaver40
         public const string DefaultBridgeExe = @"XgxBridge\PullerView.XgxBridge.exe";
         public int Mode = ModeBridge; public string Ip = "192.168.0.10", SpoolFolder = "", VapiFolder = "", BridgeExe = "", BaseDir = "";
         public int StableMs = 100, ScanMs = 50, ReconnectSec = 5; public bool Detailed;
+        /// <summary>V2-v18: 画像採取間隔（秒。0＝すべて取り込む）。SamplePause＝直接受信のとき XG-X からの転送も止める（ブリッジへ --sample-sec を渡す）。</summary>
+        public int SampleSec; public bool SamplePause = true;
         /// <summary>受信フォルダと重ねてはいけないフォルダ（画像保存フォルダ・再生フォルダ）。同一・親子のどちらも不可。</summary>
         public string[] Protected = new string[0];
 
@@ -112,6 +114,7 @@ namespace Ferrotec.CvImageSaver40
         readonly Func<XgxSettings> settings; readonly FileLog log; readonly TakeHandler take;
         readonly Dictionary<string, Seen> seen = new Dictionary<string, Seen>(StringComparer.OrdinalIgnoreCase); readonly HashSet<string> warnedExt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Thread th; volatile bool stop; readonly ManualResetEvent wake = new ManualResetEvent(false); readonly AutoResetEvent kick = new AutoResetEvent(false); bool firstScan = true; string stateMsg = "";
+        DateTime lastTakeUtc = DateTime.MinValue; public long FilesSkipped;   // V2-v18: 画像採取間隔より早く届いて、読まずに削除した枚数
         public volatile bool Watching; public long FilesTaken, BacklogTaken; public int PendingFiles; public string LastFile; public DateTime LastFileAt = DateTime.MinValue;
         public string StateMessage { get { return stateMsg; } }
         public Func<DateTime> UtcNow = delegate { return DateTime.UtcNow; };
@@ -173,6 +176,9 @@ namespace Ferrotec.CvImageSaver40
             if (length == 0) return false;
             double ageMs = (nowUtc - lwUtc).TotalMilliseconds; if (ageMs >= 0 && ageMs < s.StableMs) return false;   // 更新時刻が未来（時刻合わせ等）のときは待ち続けない
             if (nowUtc < sn.RetryAtUtc) return false;
+            // V2-v18: 画像採取間隔。前回の取り込みから間隔が過ぎていない画像は、読み込まずに削除する（ブリッジ側で転送を止めているときは、周期の揺れで捨てないよう半分の間隔で判定）
+            if (s.SampleSec > 0 && !sn.Backlog && lastTakeUtc != DateTime.MinValue && (nowUtc - lastTakeUtc).TotalSeconds < s.SampleSec * (s.SamplePause && s.Mode == XgxSettings.ModeBridge ? 0.5 : 1.0) && nowUtc >= lastTakeUtc)
+            { if (TryDelete(f.FullName, false)) { Interlocked.Increment(ref FilesSkipped); seen.Remove(f.FullName); } return false; }
             byte[] data;
             try
             {
@@ -188,7 +194,7 @@ namespace Ferrotec.CvImageSaver40
             string rootFull = Path.GetFullPath(root); string rel = f.FullName.StartsWith(rootFull, StringComparison.OrdinalIgnoreCase) ? f.FullName.Substring(rootFull.Length).TrimStart('\\', '/') : f.Name;
             bool ok; try { ok = take(data, lwLocal, rel, sn.Backlog); } catch (Exception ex) { log.Error("XG-X 取り込み処理で例外: " + rel + " " + ex.Message); ok = false; }
             if (!ok) { sn.RetryAtUtc = nowUtc.AddSeconds(RetryAfterFailureSec); log.Warn("XG-X 取り込み失敗（受信フォルダに残して " + RetryAfterFailureSec + " 秒後に再試行します）: " + rel); return false; }
-            Interlocked.Increment(ref FilesTaken); if (sn.Backlog) Interlocked.Increment(ref BacklogTaken); LastFile = rel; LastFileAt = DateTime.Now;
+            Interlocked.Increment(ref FilesTaken); if (sn.Backlog) Interlocked.Increment(ref BacklogTaken); else lastTakeUtc = nowUtc; LastFile = rel; LastFileAt = DateTime.Now;
             if (s.Detailed) log.Info("XG-X 取り込み: " + rel + " bytes=" + data.Length + (sn.Backlog ? "（持ち越し: 解析しない）" : ""));
             if (!TryDelete(f.FullName, true)) sn.Done = true;   // 二重取り込みを防ぐ
             return true;
@@ -235,7 +241,7 @@ namespace Ferrotec.CvImageSaver40
 
         // 末尾の \ は閉じ引用符をエスケープしてしまうため取り除く
         static string Quote(string v) { return "\"" + (v ?? "").Trim().TrimEnd('\\', '/').Replace("\"", "") + "\""; }
-        public static string BuildArguments(XgxSettings s) { StringBuilder b = new StringBuilder(); b.Append("--ip ").Append(Quote(s.Ip)).Append(" --root ").Append(Quote(s.SpoolFolder)); if (!string.IsNullOrEmpty(s.VapiFolder) && s.VapiFolder.Trim() != "") b.Append(" --vapi-dir ").Append(Quote(s.VapiFolder)); return b.ToString(); }
+        public static string BuildArguments(XgxSettings s) { StringBuilder b = new StringBuilder(); b.Append("--ip ").Append(Quote(s.Ip)).Append(" --root ").Append(Quote(s.SpoolFolder)); if (!string.IsNullOrEmpty(s.VapiFolder) && s.VapiFolder.Trim() != "") b.Append(" --vapi-dir ").Append(Quote(s.VapiFolder)); if (s.SampleSec > 0 && s.SamplePause) b.Append(" --sample-sec ").Append(s.SampleSec); return b.ToString(); }
         /// <summary>ブリッジの終了コードが「設定の誤り」（引数・32bit・Vapi.Net.dll の場所や読み込み・版の不一致）を表すか。</summary>
         public static bool IsConfigurationError(int code) { return code >= 2 && code <= 6; }
         /// <summary>V2-v4: Windows が異常終了させたときの終了コードか（0xC0000005＝アクセス違反 など）。ブリッジが検知したアクセス違反（40）も含む。</summary>
