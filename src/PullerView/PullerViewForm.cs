@@ -34,7 +34,7 @@ public partial class Surface
     public Surface(PullerViewForm owner)
     {
         Owner = owner;
-        tick = new Timer(); Timer t = tick; t.Interval = 40; t.Tick += delegate { if (Owner.Closing) return; if (M.CommentItems().Count > 0 || !M.DataOk) { mx += 0.6f * M.S.CmtSpeed; Owner.Redraw(); } else if (mx != 0) { mx = 0; Owner.Redraw(); } }; t.Start();
+        tick = new Timer(); Timer t = tick; t.Interval = 40; t.Tick += delegate { if (Owner.Closing) return; if (M.CommentItems().Count > 0 || !M.DataOk) { mx += 0.6f * M.S.CmtSpeed; Owner.RedrawScroll(); } else if (mx != 0) { mx = 0; Owner.Redraw(); } }; t.Start();
     }
     Point PointToClient(Point p) { return Owner.PointToClient(p); }
     Form FindForm() { return Owner; }
@@ -119,10 +119,32 @@ public partial class Surface
         p.AddArc(r.X, r.Y, d, d, 180, 90); p.AddArc(r.Right - d, r.Y, d, d, 270, 90); p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90); p.AddArc(r.X, r.Bottom - d, d, d, 90, 90); p.CloseFigure(); return p;
     }
 
+    // V2-v20: コメント行の文字だけを描く。スクロール中は 40 ms ごとに動くので、他の部分（グラフ・画像）は描き直さず、作っておいた絵に文字だけを重ねる
+    public bool SkipCmtText; public Rectangle CmtRect;
+    public void DrawCmtText(Graphics g, RectangleF cr)
+    {
+            List<string> items = M.CommentItems(); bool scroll = items.Count > 0 || !M.DataOk;
+            string txt = !M.DataOk
+                ? (!M.HostAlive
+                    ? (M.Sim ? Lx.T("単体起動中 — VB_FERROTEC.exe（frmAutoStatus）未検出。接続を待っています", "Standalone — VB_FERROTEC.exe (frmAutoStatus) not detected. Waiting for connection", "单机运行中 — 未检测到 VB_FERROTEC.exe（frmAutoStatus）。等待连接")
+                             : Lx.T("VB_FERROTEC.exe（frmAutoStatus）未検出 — ", "VB_FERROTEC.exe (frmAutoStatus) not detected — ", "未检测到 VB_FERROTEC.exe（frmAutoStatus）— ") + M.HostInfo)
+                    : Lx.T("通信断（VB_FERROTEC.exe からのデータ待ち） — ", "No data (waiting for VB_FERROTEC.exe) — ", "通信中断（等待 VB_FERROTEC.exe 数据）— ") + M.HostInfo)
+                : items.Count > 0 ? string.Join("　　", items.ToArray())
+                : (M.IsTarget(M.Proc) ? Lx.T("異常なし", "No alarm", "无异常") : Lx.T("工程 ", "Process ", "工序 ") + M.Procs[M.Proc] + Lx.T("：監視対象外", ": not monitored", "：不在监视范围"));
+            Color tc = !M.DataOk ? Color.FromArgb(0xFF, 0x90, 0x60) : items.Count > 0 ? M.S.CmtColor : Color.FromArgb(0xC0, 0xC0, 0xC0);
+            g.SetClip(cr);
+            using (Font f = F(M.S.CmtSize, scroll ? FontStyle.Bold : FontStyle.Regular)) using (SolidBrush b = new SolidBrush(tc))
+            {
+                SizeF sz = g.MeasureString(txt, f); float yy = cr.Y + (cr.Height - sz.Height) / 2;
+                if (scroll) { float period = sz.Width + 60; float off = ((mx % period) + period) % period; for (float x = (M.S.CmtLeft ? Width - off : off - period); x < Width + period; x += period) g.DrawString(txt, f, b, x, yy); }
+                else g.DrawString(txt, f, b, cr.X + 6, yy);
+            }
+            g.ResetClip();
+    }
     public void Render(Graphics g, int Height, bool layered)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = M.TextHint(layered);
-        g.Clear(Color.Transparent);
+        g.Clear(Color.Transparent); CmtRect = Rectangle.Empty;
         using (GraphicsPath gp = Rounded(new RectangleF(0, 0, Width, Height), 8)) using (SolidBrush b = new SolidBrush(layered ? A(M.S.BgColor) : M.S.BgColor)) g.FillPath(b, gp);
         if (M.IconMode)
         {   // ---- アイコン表示: ロゴマークのみ（frmAutoStatus 未検出時など）。クリックで最小化ウィンドウへ復帰 ----
@@ -164,23 +186,8 @@ public partial class Surface
         {
             Rectangle cr = new Rectangle(Margin, y + 1, Width - Margin * 2, CmtH - 2);
             using (GraphicsPath gp = Rounded(new RectangleF(cr.X, cr.Y, cr.Width, cr.Height), 3)) { using (SolidBrush b = new SolidBrush(A(Color.FromArgb(0x33, 0x33, 0x33)))) g.FillPath(b, gp); using (Pen p = new Pen(Color.FromArgb(0xA0, 0xA0, 0xA0), 1f)) g.DrawPath(p, gp); }
-            List<string> items = M.CommentItems(); bool scroll = items.Count > 0 || !M.DataOk;
-            string txt = !M.DataOk
-                ? (!M.HostAlive
-                    ? (M.Sim ? Lx.T("単体起動中 — VB_FERROTEC.exe（frmAutoStatus）未検出。接続を待っています", "Standalone — VB_FERROTEC.exe (frmAutoStatus) not detected. Waiting for connection", "单机运行中 — 未检测到 VB_FERROTEC.exe（frmAutoStatus）。等待连接")
-                             : Lx.T("VB_FERROTEC.exe（frmAutoStatus）未検出 — ", "VB_FERROTEC.exe (frmAutoStatus) not detected — ", "未检测到 VB_FERROTEC.exe（frmAutoStatus）— ") + M.HostInfo)
-                    : Lx.T("通信断（VB_FERROTEC.exe からのデータ待ち） — ", "No data (waiting for VB_FERROTEC.exe) — ", "通信中断（等待 VB_FERROTEC.exe 数据）— ") + M.HostInfo)
-                : items.Count > 0 ? string.Join("　　", items.ToArray())
-                : (M.IsTarget(M.Proc) ? Lx.T("異常なし", "No alarm", "无异常") : Lx.T("工程 ", "Process ", "工序 ") + M.Procs[M.Proc] + Lx.T("：監視対象外", ": not monitored", "：不在监视范围"));
-            Color tc = !M.DataOk ? Color.FromArgb(0xFF, 0x90, 0x60) : items.Count > 0 ? M.S.CmtColor : Color.FromArgb(0xC0, 0xC0, 0xC0);
-            g.SetClip(cr);
-            using (Font f = F(M.S.CmtSize, scroll ? FontStyle.Bold : FontStyle.Regular)) using (SolidBrush b = new SolidBrush(tc))
-            {
-                SizeF sz = g.MeasureString(txt, f); float yy = cr.Y + (cr.Height - sz.Height) / 2;
-                if (scroll) { float period = sz.Width + 60; float off = ((mx % period) + period) % period; for (float x = (M.S.CmtLeft ? Width - off : off - period); x < Width + period; x += period) g.DrawString(txt, f, b, x, yy); }
-                else g.DrawString(txt, f, b, cr.X + 6, yy);
-            }
-            g.ResetClip(); y += CmtH;
+            CmtRect = Rectangle.Round(cr); if (!SkipCmtText) DrawCmtText(g, cr);
+            y += CmtH;
         }
         // ---- グラフ／イベントログ（監視項目ごとの枠。v48: イベント表示は各監視項目の枠内にその項目のイベントをチャット形式で表示）----
         for (int i = 0; i < 4; i++) EventAreas[i] = Rectangle.Empty;
@@ -546,16 +553,30 @@ public class PullerViewForm : Form
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { Closing = true; Surf.StopTimer(); try { if (bmp != null) { bmp.Dispose(); bmp = null; } } catch (Exception) { } }
+        if (disposing) { Closing = true; Surf.StopTimer(); try { if (bmp != null) { bmp.Dispose(); bmp = null; } if (baseBmp != null) { baseBmp.Dispose(); baseBmp = null; } } catch (Exception) { } }
         base.Dispose(disposing);
     }
-    public void Redraw()
+    // V2-v20: 描画の負荷を下げる。全体の絵（baseBmp。コメント行の文字を除く）は内容が変わったときと 0.5 秒ごとにだけ作り直し、
+    //         コメントのスクロール（40 ms ごと）では、その絵を複写して文字だけを描く。
+    Bitmap baseBmp; DateTime baseAt = DateTime.MinValue; const int BaseMaxAgeMs = 500;
+    public void Redraw() { Draw(true); }
+    public void RedrawScroll() { Draw(false); }
+    void Draw(bool full)
     {
         if (Closing || IsDisposed || !Visible || !IsHandleCreated) return;
         if (!layered) { Invalidate(); return; }
         try
         {
-            if (bmp != null) bmp.Dispose(); bmp = RenderBitmap();
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            int h = Surface.TotalHeight(); bool remake = full || baseBmp == null || baseBmp.Width != Surface.CurW || baseBmp.Height != h || (DateTime.Now - baseAt).TotalMilliseconds >= BaseMaxAgeMs || baseAt > DateTime.Now;
+            if (remake)
+            {
+                if (baseBmp != null) { baseBmp.Dispose(); baseBmp = null; }
+                Surf.SkipCmtText = true; try { baseBmp = RenderBitmap(); } finally { Surf.SkipCmtText = false; }
+                baseAt = DateTime.Now;
+            }
+            if (bmp != null) bmp.Dispose(); bmp = baseBmp.Clone(new Rectangle(0, 0, baseBmp.Width, baseBmp.Height), PixelFormat.Format32bppArgb);
+            if (!Surf.CmtRect.IsEmpty) using (Graphics g = Graphics.FromImage(bmp)) { g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = M.TextHint(true); Surf.DrawCmtText(g, Surf.CmtRect); }
             IntPtr screenDc = GetDC(IntPtr.Zero), memDc = CreateCompatibleDC(screenDc), hBmp = IntPtr.Zero, old = IntPtr.Zero;
             try
             {
@@ -565,6 +586,7 @@ public class PullerViewForm : Form
                 UpdateLayeredWindow(Handle, screenDc, ref dst, ref size, memDc, ref src, 0, ref bf, 2);   // ULW_ALPHA
             }
             finally { ReleaseDC(IntPtr.Zero, screenDc); if (hBmp != IntPtr.Zero) { SelectObject(memDc, old); DeleteObject(hBmp); } DeleteDC(memDc); }
+            Perf.Add(remake ? 0 : 1, (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
         }
         catch (Exception ex) { layered = false; M.Log("透過描画に失敗したため通常描画へ切替: " + ex.Message); RecreateHandle(); Invalidate(); }
     }

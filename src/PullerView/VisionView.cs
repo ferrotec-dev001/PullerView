@@ -367,10 +367,11 @@ namespace PullerView
         /// <summary>画像 1 枚を処理する（解析スレッドから呼ぶ。検証モードでは直接呼ぶ）。</summary>
         public static VFrame ProcessImage(byte[] bmp, string name, DateTime time, bool makeDisp)
         {
-            VFrame f = new VFrame(); f.Name = name; f.Time = time; f.Raw = bmp;
+            VFrame f = new VFrame(); f.Name = name; f.Time = time; f.Raw = bmp; System.Diagnostics.Stopwatch pw = System.Diagnostics.Stopwatch.StartNew(); double pDec = 0, pDisp = 0, pT;
             byte[] px; int off, w, h, stride, bpp; bool bu;
             try { Decode(bmp, out px, out off, out w, out h, out stride, out bu, out bpp); }
             catch (Exception ex) { M.Log("VisionView: 画像を読めません " + name + " — " + ex.Message); return null; }
+            pDec = pw.Elapsed.TotalMilliseconds;
             int proc = CurrentProc(ProcFromName(name)); if (proc >= 0 && !VisionIni.ProcOn[proc]) proc = -1;
             f.Proc = proc; f.ProcName = proc >= 0 ? ProcNames[proc] : "";
             // 探索枠（V2-v11）: 枠の中でメニスカスを探し、その周辺だけを切り出して解析・表示する
@@ -381,7 +382,7 @@ namespace PullerView
                 try
                 {
                     if (pr.RoiAuto) { f.Located = VisionLocate.Find(px, off, w, h, stride, bu, bpp, fr, out box); if (f.Located) win = VisionLocate.Window(box, w, h); }
-                    if (makeDisp) { double fs; full = MakeDisp(px, off, w, h, stride, bu, bpp, FullW, out fs); }
+                    if (makeDisp) { pT = pw.Elapsed.TotalMilliseconds; double fs; full = MakeDisp(px, off, w, h, stride, bu, bpp, FullW, out fs); pDisp += pw.Elapsed.TotalMilliseconds - pT; }
                     px = VisionLocate.Crop(px, off, w, h, stride, bu, bpp, win); off = 0; w = win.Width; h = win.Height; stride = w * bpp; bu = false; f.Win = win;
                 }
                 catch (Exception ex) { M.Log("VisionView: 探索枠の処理で例外 — " + ex.Message); f.Framed = false; }
@@ -392,8 +393,9 @@ namespace PullerView
                 catch (Exception ex) { M.Log("VisionView: 鮮鋭化で例外 — " + ex.Message); }
             }
             if (proc >= 0) { int ow, oh; double sc; byte[] red = VisionAnalyzer.Red(px, off, w, h, stride, bu, bpp, out ow, out oh, out sc); f.R = VisionAnalyzer.Analyze(red, ow, oh, sc, Param(VisionCfg.P[proc])); LastMs = f.R.Ms; }
-            Bitmap disp = null; double dsc = 1; if (makeDisp) { try { disp = MakeDisp(px, off, w, h, stride, bu, bpp, out dsc); if (full == null) { double fs; full = MakeDisp(px, off, w, h, stride, bu, bpp, FullW, out fs); } } catch (Exception ex) { M.Log("VisionView: 表示用画像の作成に失敗 — " + ex.Message); } }
-            f.DispScale = dsc;
+            Bitmap disp = null; double dsc = 1; pT = pw.Elapsed.TotalMilliseconds; if (makeDisp) { try { disp = MakeDisp(px, off, w, h, stride, bu, bpp, out dsc); if (full == null) { double fs; full = MakeDisp(px, off, w, h, stride, bu, bpp, FullW, out fs); } } catch (Exception ex) { M.Log("VisionView: 表示用画像の作成に失敗 — " + ex.Message); } }
+            f.DispScale = dsc; pDisp += pw.Elapsed.TotalMilliseconds - pT;
+            if (makeDisp) { Perf.Add(2, pw.Elapsed.TotalMilliseconds); Perf.Add(3, pDec); if (f.R != null) Perf.Add(4, f.R.Ms); Perf.Add(5, pDisp); }
             lock (Lk)
             {
                 JudgeFrame(f, CameraCfg.PlayMs); f.Disp = disp; VFrame old = Cur; Cur = f; Frames++;

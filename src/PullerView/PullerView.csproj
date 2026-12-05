@@ -51,6 +51,7 @@
   <ItemGroup>
     <Compile Include="DefaultFiles.cs" />
     <Compile Include="Forms.cs" />
+    <Compile Include="Perf.cs" />
     <Compile Include="GraphSettings.cs" />
     <Compile Include="WindowSettings.cs" />
     <Compile Include="Trend.cs" />
