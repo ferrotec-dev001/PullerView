@@ -37,8 +37,8 @@ namespace PullerView.XgxBridge
         public bool ListApi;
         /// <summary>V2-v4: Vapi.Net.dll と、それが必要とする DLL を読み込めるかだけを調べて終了する。</summary>
         public bool Check;
-        /// <summary>V2-v18: 画像採取間隔（秒）。0＝連続。1 以上＝画像を 1 枚受け取ったら画像ロギングを止め、この間隔で再開する（XG-X からの転送そのものを減らす）。</summary>
-        public int SampleSec;
+        /// <summary>V2-v19: 画像採取間隔（ミリ秒）。0＝連続。1 以上＝画像を 1 枚受け取ったら画像ロギングを止め、この間隔で再開する（XG-X からの転送そのものを減らす）。</summary>
+        public int SampleMs;
 
         public static Options Parse(string[] args, out string error)
         {
@@ -53,7 +53,8 @@ namespace PullerView.XgxBridge
                     case "--ip": if (value == null) { error = "--ip の値がありません"; return null; } o.Ip = value; i++; break;
                     case "--root": if (value == null) { error = "--root の値がありません"; return null; } o.Root = value; i++; break;
                     case "--vapi-dir": if (value == null) { error = "--vapi-dir の値がありません"; return null; } o.VapiDir = value; i++; break;
-                    case "--sample-sec": if (!Int(value, 0, 3600, out o.SampleSec)) { error = "--sample-sec は 0〜3600（秒）で指定してください"; return null; } i++; break;
+                    case "--sample-ms": if (!Int(value, 0, 60000, out o.SampleMs)) { error = "--sample-ms は 0〜60000（ミリ秒）で指定してください"; return null; } i++; break;
+                    case "--sample-sec": if (!Int(value, 0, 3600, out o.SampleMs)) { error = "--sample-sec は 0〜3600（秒）で指定してください"; return null; } o.SampleMs *= 1000; i++; break;   // V2-v18 との互換
                     case "--find-timeout": if (!Int(value, 1000, 60000, out o.FindTimeoutMs)) { error = "--find-timeout は 1000〜60000（ミリ秒）で指定してください"; return null; } i++; break;
                     case "--engine-app-id": if (!Int(value, -1, 7, out o.EngineAppId)) { error = "--engine-app-id は -1〜7 で指定してください"; return null; } i++; break;
                     case "--engine-timeout": if (!Int(value, 1000, 300000, out o.EngineTimeoutMs)) { error = "--engine-timeout は 1000〜300000（ミリ秒）で指定してください"; return null; } i++; break;
@@ -313,7 +314,7 @@ namespace PullerView.XgxBridge
             if (o == null)
             {
                 Out.State("ERROR", error);
-                Out.Log("INFO", "使い方: PullerView.XgxBridge.exe --ip <XG-XのIP> --root <受信フォルダ> [--vapi-dir <XG-X VisionTerminalのインストール先フォルダ>] [--sample-sec 0] [--find-timeout 10000] [--engine-app-id 1] [--engine-timeout 60000] ／ --check [--vapi-dir <フォルダ>] ／ --list-api");
+                Out.Log("INFO", "使い方: PullerView.XgxBridge.exe --ip <XG-XのIP> --root <受信フォルダ> [--vapi-dir <XG-X VisionTerminalのインストール先フォルダ>] [--sample-ms 0] [--find-timeout 10000] [--engine-app-id 1] [--engine-timeout 60000] ／ --check [--vapi-dir <フォルダ>] ／ --list-api");
                 return 2;
             }
             if (o.ListApi) { foreach (string[] a in Vapi.Api) Console.Out.WriteLine(a[0] + "\t" + a[1] + "\t" + a[2]); return 0; }
@@ -487,16 +488,16 @@ namespace PullerView.XgxBridge
                         StartStdinWatcher();
                         try { Console.CancelKeyPress += delegate (object s, ConsoleCancelEventArgs e) { e.Cancel = true; RequestStop(0, "Ctrl+C"); }; } catch (Exception) { }
                         // 停止要求（標準入力の STOP／親プロセス終了）か、異常通知が来るまで待つ。その間、セッションが切れていないかを定期的に確認する
-                        // V2-v18: 画像採取間隔（--sample-sec）。画像を 1 枚受け取ったら stopLog で転送を止め、間隔が過ぎたら startLog で再開する
-                        bool sampled = o.SampleSec > 0, logOn = true; int cycles = 0; DateTime cycleAt = DateTime.UtcNow;
-                        if (sampled) Out.Log("INFO", "画像採取間隔 " + o.SampleSec + " 秒: 1 枚受信するごとに画像ロギングを一時停止します");
+                        // V2-v18: 画像採取間隔（--sample-ms）。画像を 1 枚受け取ったら stopLog で転送を止め、間隔が過ぎたら startLog で再開する
+                        bool sampled = o.SampleMs > 0, logOn = true; int cycles = 0; DateTime cycleAt = DateTime.UtcNow;
+                        if (sampled) Out.Log("INFO", "画像採取間隔 " + o.SampleMs + " ms: 1 枚受信するごとに画像ロギングを一時停止します");
                         while (!StopSignal.WaitOne(0))
                         {
                             if (!sampled) { if (!StopSignal.WaitOne(5000) && !(bool)Vapi.Call(services, "isSessionAvailable", systemId)) RequestStop(31, "XG-X とのセッションが切断されました"); continue; }
                             int w = WaitHandle.WaitAny(new WaitHandle[] { StopSignal, DataSignal }, 5000);
                             if (w == 0) break;
                             if (w != 1) { if (!(bool)Vapi.Call(services, "isSessionAvailable", systemId)) RequestStop(31, "XG-X とのセッションが切断されました"); continue; }
-                            if (StopSignal.WaitOne(SampleSettleMs)) break;   // ファイルの書込みが終わるのを少し待つ
+                            if (StopSignal.WaitOne(Math.Min(SampleSettleMs, o.SampleMs / 4))) break;   // ファイルの書込みが終わるのを少し待つ
                             bool say = cycles++ < 3; StopLogSignal.Reset(); Interlocked.Exchange(ref expectedStops, 1);
                             step = "stopLog（間引き）"; st = Vapi.Call(svc, "stopLog", systemId); if (say) Out.Log("DEBUG", "stopLog（間引き）=" + Vapi.St(st));
                             if (Vapi.St(st) != "SUCCESS") { Interlocked.Exchange(ref expectedStops, 0); sampled = false; Out.Log("WARN", "画像ロギングを一時停止できません（stopLog=" + Vapi.St(st) + "）。連続取得に戻します。画像の間引きは PullerView 側だけで行います。"); continue; }
@@ -504,7 +505,7 @@ namespace PullerView.XgxBridge
                             logOn = false;
                             while (!StopSignal.WaitOne(0))
                             {
-                                double rest = o.SampleSec * 1000.0 - (DateTime.UtcNow - cycleAt).TotalMilliseconds; if (rest <= 0) break;
+                                double rest = o.SampleMs - (DateTime.UtcNow - cycleAt).TotalMilliseconds; if (rest <= 0) break;
                                 if (!StopSignal.WaitOne((int)Math.Min(rest, 5000)) && rest > 5000 && !(bool)Vapi.Call(services, "isSessionAvailable", systemId)) RequestStop(31, "XG-X とのセッションが切断されました");
                             }
                             if (StopSignal.WaitOne(0)) break;

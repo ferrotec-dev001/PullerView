@@ -15,7 +15,7 @@ namespace PullerView
         public static int Model = 0;   // 画像処理装置の機種: 0=CV シリーズ（画像出力ポートへ TCP 接続）／1=XG-X（受信フォルダから取り込み）
         // [Xgx] — XG-X の接続先は CV シリーズの接続先（上の Ip／Port）とは別。ポート番号の設定は無い（Vapi.Net.dll が検出結果から決める）
         public static int XgxMode = 0 /*0=直接受信（XgxBridge） 1=フォルダ監視のみ*/, XgxStableMs = 100, XgxScanMs = 50; public static int[] XgxIp = { 192, 168, 1, 20 };
-        public static string XgxSpool = "XgxRecv", XgxVapi = "", XgxBridgeExe = ""; public static bool XgxDetailed = false; public static int XgxSampleSec = 0; public static bool XgxSamplePause = true;   // V2-v18: 画像採取間隔 [秒]（0＝連続）／直接受信では XG-X からの転送も止める
+        public static string XgxSpool = "XgxRecv", XgxVapi = "", XgxBridgeExe = ""; public static bool XgxDetailed = false; public static int XgxSampleMs = 0; public static bool XgxSamplePause = true;   // V2-v19: 画像採取間隔 [ms]（100 ms 単位。0＝連続）／直接受信では XG-X からの転送も止める
         // [Image]
         public static bool Save = true; public static int SaveMode = 0 /*0=全数 1=間引き*/, SaveEvery = 5, MaxFiles = 10, KeepDays = 30, CleanupHours = 1; public static string Folder = "Image";
         // [Playback]
@@ -91,13 +91,13 @@ namespace PullerView
             if (br) { ShowBox(vapiBox); FolderRow(g, vapiBox, new Rectangle(x, y + 235, w, 32), CameraCfg.XgxVapi, Lx.T("VisionTerminal のインストール先フォルダ", "VisionTerminal install folder", "VisionTerminal 的安装文件夹"), true); }
             else { HideBox(vapiBox); Rectangle r = new Rectangle(x, y + 235, w, 32); Box(g, r, CARD, LINE, 7, 1); Txt(g, "—", 11f, GR, r.X + 10, r.Y + 6, false); }
             Label(g, Lx.T("再接続間隔 [秒]", "Reconnect interval [s]", "重连间隔 [秒]"), x, y + 278);
-            {   // V2-v18: 画像採取間隔（負荷を下げる）
-                int sx = x + w - 146; Label(g, Lx.T("画像採取間隔 [秒]（0=連続）", "Sampling interval [s] (0=all)", "图像采样间隔 [秒]（0=连续）"), sx, y + 278);
-                NumField fs = Num(g, "xsm", Lx.T("画像採取間隔 [秒]（0=連続）", "Sampling interval [s] (0=all)", "图像采样间隔 [秒]（0=连续）"), delegate { return CameraCfg.XgxSampleSec; }, delegate (double v) { CameraCfg.XgxSampleSec = (int)v; }, new Rectangle(sx, y + 295, 64, 32), 0, 3600, 1, "s", true);
-                StepBtns(g, sx + 70, y + 295, fs);
+            {   // V2-v19: 画像採取間隔（100 ms 単位。負荷を下げる）
+                int sx = x + 144, sw = w - 144 - 82; /* 再接続間隔（＋ボタンの右端 x+134）の右。右端に −／＋ ボタン */ Label(g, Lx.T("画像採取間隔 [ms]（0=連続）", "Sampling interval [ms] (0=all)", "图像采样间隔 [ms]（0=连续）"), sx, y + 278);
+                NumField fs = Num(g, "xsm", Lx.T("画像採取間隔 [ms]（0=連続）", "Sampling interval [ms] (0=all)", "图像采样间隔 [ms]（0=连续）"), delegate { return CameraCfg.XgxSampleMs; }, delegate (double v) { CameraCfg.XgxSampleMs = (int)(Math.Round(v / 100.0) * 100); }, new Rectangle(sx, y + 295, sw, 32), 0, 60000, 100, "ms", true);
+                StepBtns(g, sx + sw + 6, y + 295, fs);
             }
-            NumField fr = Num(g, "xrc", Lx.T("再接続間隔 [秒]", "Reconnect interval [s]", "重连间隔 [秒]"), delegate { return CameraCfg.ReconnectSec; }, delegate (double v) { CameraCfg.ReconnectSec = (int)v; }, new Rectangle(x, y + 295, 64, 32), 1, 600, 1, "s", true);
-            StepBtns(g, x + 70, y + 295, fr);
+            NumField fr = Num(g, "xrc", Lx.T("再接続間隔 [秒]", "Reconnect interval [s]", "重连间隔 [秒]"), delegate { return CameraCfg.ReconnectSec; }, delegate (double v) { CameraCfg.ReconnectSec = (int)v; }, new Rectangle(x, y + 295, 54, 32), 1, 600, 1, "s", true);
+            StepBtns(g, x + 58, y + 295, fr);
             ToggleRow(g, x, y + 338, w, Lx.T("調査用：詳細ログを記録する", "Diagnostics: detailed log", "调查用：记录详细日志"), CameraCfg.XgxDetailed, delegate (bool v) { Set(delegate { CameraCfg.XgxDetailed = v; }); });
             // 状態と設定確認（XG-X へは接続せず、フォルダとファイルだけを調べる）
             Rectangle st = new Rectangle(x, y + 378, w, 76); Box(g, st, FIELD, null, 8, 1);

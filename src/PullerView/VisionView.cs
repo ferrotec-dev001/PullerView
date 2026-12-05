@@ -63,8 +63,8 @@ namespace PullerView
             L("vapi_folder=" + CameraCfg.XgxVapi + "          ; XG-X VisionTerminal のインストール先フォルダ（Vapi.Net.dll のあるフォルダ。bridge のみ）");
             L("bridge_exe=" + CameraCfg.XgxBridgeExe + "           ; 空＝EXE フォルダの XgxBridge\\PullerView.XgxBridge.exe");
             L("stable_ms=" + CameraCfg.XgxStableMs + "         ; 書込み完了とみなす無変化時間 [ms]"); L("scan_ms=" + CameraCfg.XgxScanMs + "            ; 受信フォルダの確認間隔 [ms]");
-            L("sample_sec=" + CameraCfg.XgxSampleSec + "          ; 画像採取間隔 [秒]。0=連続（届いた画像をすべて解析）。1 以上=この間隔で 1 枚だけ解析し、残りは読まずに捨てる");
-            L("sample_pause=" + (CameraCfg.XgxSamplePause ? 1 : 0) + "        ; 1=直接受信のとき、1 枚受信するごとに XG-X の画像ロギングを止めて転送量も減らす／0=転送は止めず PC 側で捨てるだけ");
+            L("sample_ms=" + CameraCfg.XgxSampleMs + "           ; 画像採取間隔 [ms]（100 ms 単位、最大 60000）。0=連続（届いた画像をすべて解析）。100 以上=この間隔で 1 枚だけ解析し、残りは読まずに捨てる");
+            L("sample_pause=" + (CameraCfg.XgxSamplePause ? 1 : 0) + "        ; 1=直接受信で sample_ms が 1000 以上のとき、1 枚受信するごとに XG-X の画像ロギングを止めて転送量も減らす／0=転送は止めず PC 側で捨てるだけ");
             L("detailed_log=" + (CameraCfg.XgxDetailed ? 1 : 0) + "        ; 1=調査用: 接続の各段階・取り込み 1 件ごとを PullerView.log に記録する");
             L(""); L("[Image]    ; 受信した画像の保存。OK／NG は判断せず 1 つのフォルダへ保存する");
             L("save=" + (CameraCfg.Save ? 1 : 0)); L("save_mode=" + (CameraCfg.SaveMode == 1 ? "thin" : "all") + "         ; all=全数 thin=間引き（save_every 枚に 1 枚）"); L("save_every=" + CameraCfg.SaveEvery);
@@ -120,7 +120,8 @@ namespace PullerView
                 string md = V(d, "model"); CameraCfg.Model = Idx(MdN, md, CameraCfg.Model);
                 d = ini.Section("Xgx"); CameraCfg.XgxMode = Idx(XmN, V(d, "mode"), CameraCfg.XgxMode); ip = V(d, "ip"); if (ip != null && IPAddress.TryParse(ip, out a) && a.AddressFamily == AddressFamily.InterNetwork) { byte[] ab = a.GetAddressBytes(); for (int i = 0; i < 4; i++) CameraCfg.XgxIp[i] = ab[i]; }
                 string xs = V(d, "spool_folder"); if (!string.IsNullOrEmpty(xs)) CameraCfg.XgxSpool = xs; xs = V(d, "vapi_folder"); if (xs != null) CameraCfg.XgxVapi = xs; xs = V(d, "bridge_exe"); if (xs != null) CameraCfg.XgxBridgeExe = xs;
-                CameraCfg.XgxSampleSec = I(d, "sample_sec", CameraCfg.XgxSampleSec, 0, 3600); CameraCfg.XgxSamplePause = I(d, "sample_pause", CameraCfg.XgxSamplePause ? 1 : 0, 0, 1) == 1;
+                { int ss = I(d, "sample_sec", -1, -1, 60); if (ss >= 0) CameraCfg.XgxSampleMs = ss * 1000; }   // V2-v18 の秒指定（sample_ms があればそちらを優先）
+                CameraCfg.XgxSampleMs = I(d, "sample_ms", Math.Min(60000, CameraCfg.XgxSampleMs), 0, 60000) / 100 * 100; CameraCfg.XgxSamplePause = I(d, "sample_pause", CameraCfg.XgxSamplePause ? 1 : 0, 0, 1) == 1;
                 CameraCfg.XgxStableMs = I(d, "stable_ms", CameraCfg.XgxStableMs, 0, 60000); CameraCfg.XgxScanMs = I(d, "scan_ms", CameraCfg.XgxScanMs, 20, 60000); if (CameraCfg.XgxStableMs == 1000 && CameraCfg.XgxScanMs == 500) { CameraCfg.XgxStableMs = 100; CameraCfg.XgxScanMs = 50; M.Log("VisionView: stable_ms／scan_ms が旧既定値（1000／500）のため、新しい既定値（100／50）に置き換えました"); } CameraCfg.XgxDetailed = I(d, "detailed_log", CameraCfg.XgxDetailed ? 1 : 0, 0, 1) == 1;
                 d = ini.Section("Image"); CameraCfg.Save = I(d, "save", CameraCfg.Save ? 1 : 0, 0, 1) == 1; string sm = V(d, "save_mode"); if (sm != null) CameraCfg.SaveMode = sm.ToLowerInvariant() == "thin" ? 1 : 0; CameraCfg.SaveEvery = I(d, "save_every", CameraCfg.SaveEvery, 1, 100000);
                 string fo = V(d, "folder"); if (!string.IsNullOrEmpty(fo)) CameraCfg.Folder = fo; CameraCfg.MaxFiles = I(d, "max_files", CameraCfg.MaxFiles, 0, 10000000); CameraCfg.KeepDays = I(d, "keep_days", CameraCfg.KeepDays, 0, 36500); CameraCfg.CleanupHours = I(d, "cleanup_hours", CameraCfg.CleanupHours, 1, 1000);
@@ -205,7 +206,7 @@ namespace PullerView
             lock (Lk)
             {
                 VisionLogRow r = new VisionLogRow(); r.State = Judge; r.Hit = Hit; r.Cnt = Cnt; r.Conf = Conf; r.Ng = Judge == "NG" ? 1 : Judge == "OK" ? 0 : -1; r.ConfHold = holdConf; r.NgHold = holdNg;
-                r.Stop = !VisionCfg.Enable || (worker == null && !LogTest) ? "OFF" : frameAt == DateTime.MinValue || (now - frameAt).TotalSeconds > Math.Max(StaleSec, CameraCfg.Model != 0 ? CameraCfg.XgxSampleSec * 2 + 10 : 0) ? "NOIMAGE" : frameStop != "" ? frameStop : double.IsNaN(Conf) ? "WAIT" : "";
+                r.Stop = !VisionCfg.Enable || (worker == null && !LogTest) ? "OFF" : frameAt == DateTime.MinValue || (now - frameAt).TotalSeconds > Math.Max(StaleSec, CameraCfg.Model != 0 ? CameraCfg.XgxSampleMs / 500 + 10 : 0) ? "NOIMAGE" : frameStop != "" ? frameStop : double.IsNaN(Conf) ? "WAIT" : "";
                 r.Meas = r.Stop == ""; return r;
             }
         }
@@ -476,7 +477,7 @@ namespace PullerView
         public static XgxSettings XgxSet(bool sim)
         {
             XgxSettings x = new XgxSettings(); x.Mode = sim ? XgxSettings.ModeFolder : CameraCfg.XgxMode; x.Ip = Ip4(CameraCfg.XgxIp); x.SpoolFolder = Abs(CameraCfg.XgxSpool); x.VapiFolder = CameraCfg.XgxVapi.Trim(); x.BridgeExe = CameraCfg.XgxBridgeExe.Trim(); x.BaseDir = Ini.ExeDir;
-            x.SampleSec = CameraCfg.XgxSampleSec; x.SamplePause = CameraCfg.XgxSamplePause; x.StableMs = CameraCfg.XgxStableMs; x.ScanMs = CameraCfg.XgxScanMs; x.ReconnectSec = CameraCfg.ReconnectSec; x.Detailed = CameraCfg.XgxDetailed; x.Protected = new string[] { Abs(CameraCfg.Folder), Abs(CameraCfg.PlayFolder) }; return x;
+            x.SampleMs = CameraCfg.XgxSampleMs; x.SamplePause = CameraCfg.XgxSamplePause; x.StableMs = CameraCfg.XgxStableMs; x.ScanMs = CameraCfg.XgxScanMs; x.ReconnectSec = CameraCfg.ReconnectSec; x.Detailed = CameraCfg.XgxDetailed; x.Protected = new string[] { Abs(CameraCfg.Folder), Abs(CameraCfg.PlayFolder) }; return x;
         }
         static void StartXgx(bool sim)
         {
@@ -544,7 +545,7 @@ namespace PullerView
         static string XgxStatus()
         {
             XgxSpoolWatcher w = xw; XgxBridgeHost h = xh; XgxSettings x = XgxSet(xgxSim); string sp = XgxSpoolProblem(x); long taken = w != null ? Interlocked.Read(ref w.FilesTaken) : 0;
-            string cnt = Lx.T("　取り込み ", "  taken ", "　读取 ") + taken; { long sk = w != null ? Interlocked.Read(ref w.FilesSkipped) : 0; if (x.SampleSec > 0) cnt += Lx.T("　間引き ", "  skipped ", "　舍弃 ") + sk; }
+            string cnt = Lx.T("　取り込み ", "  taken ", "　读取 ") + taken; { long sk = w != null ? Interlocked.Read(ref w.FilesSkipped) : 0; if (x.SampleMs > 0) cnt += Lx.T("　間引き ", "  skipped ", "　舍弃 ") + sk; }
             if (sp != null) { CamConnected = false; return sp; }
             if (xgxSim) { CamConnected = w != null && w.Watching; return Lx.T("模擬 XG-X", "Simulated XG-X", "模拟 XG-X") + cnt; }
             if (h == null) { CamConnected = w != null && w.Watching; return (CamConnected ? Lx.T("受信フォルダを監視中", "Watching receive folder", "正在监视接收文件夹") : Lx.T("受信フォルダにアクセスできません", "Cannot access receive folder", "无法访问接收文件夹")) + cnt; }

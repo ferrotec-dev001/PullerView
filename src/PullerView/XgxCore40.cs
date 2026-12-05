@@ -46,8 +46,9 @@ namespace Ferrotec.CvImageSaver40
         public const string DefaultBridgeExe = @"XgxBridge\PullerView.XgxBridge.exe";
         public int Mode = ModeBridge; public string Ip = "192.168.0.10", SpoolFolder = "", VapiFolder = "", BridgeExe = "", BaseDir = "";
         public int StableMs = 100, ScanMs = 50, ReconnectSec = 5; public bool Detailed;
-        /// <summary>V2-v18: 画像採取間隔（秒。0＝すべて取り込む）。SamplePause＝直接受信のとき XG-X からの転送も止める（ブリッジへ --sample-sec を渡す）。</summary>
-        public int SampleSec; public bool SamplePause = true;
+        /// <summary>V2-v19: 画像採取間隔（ミリ秒、100 ms 単位。0＝すべて取り込む）。SamplePause＝直接受信で間隔が PauseMinMs 以上のとき XG-X からの転送も止める（ブリッジへ --sample-ms を渡す）。それより短い間隔では、停止・再開のほうが負荷になるため PC 側で捨てるだけにする。</summary>
+        public const int PauseMinMs = 1000; public int SampleMs; public bool SamplePause = true;
+        public bool PauseActive { get { return SamplePause && Mode == ModeBridge && SampleMs >= PauseMinMs; } }
         /// <summary>受信フォルダと重ねてはいけないフォルダ（画像保存フォルダ・再生フォルダ）。同一・親子のどちらも不可。</summary>
         public string[] Protected = new string[0];
 
@@ -177,7 +178,7 @@ namespace Ferrotec.CvImageSaver40
             double ageMs = (nowUtc - lwUtc).TotalMilliseconds; if (ageMs >= 0 && ageMs < s.StableMs) return false;   // 更新時刻が未来（時刻合わせ等）のときは待ち続けない
             if (nowUtc < sn.RetryAtUtc) return false;
             // V2-v18: 画像採取間隔。前回の取り込みから間隔が過ぎていない画像は、読み込まずに削除する（ブリッジ側で転送を止めているときは、周期の揺れで捨てないよう半分の間隔で判定）
-            if (s.SampleSec > 0 && !sn.Backlog && lastTakeUtc != DateTime.MinValue && (nowUtc - lastTakeUtc).TotalSeconds < s.SampleSec * (s.SamplePause && s.Mode == XgxSettings.ModeBridge ? 0.5 : 1.0) && nowUtc >= lastTakeUtc)
+            if (s.SampleMs > 0 && !sn.Backlog && lastTakeUtc != DateTime.MinValue && (nowUtc - lastTakeUtc).TotalMilliseconds < s.SampleMs * (s.PauseActive ? 0.5 : 1.0) - Math.Max(20, s.ScanMs) / 2.0 && nowUtc >= lastTakeUtc)
             { if (TryDelete(f.FullName, false)) { Interlocked.Increment(ref FilesSkipped); seen.Remove(f.FullName); } return false; }
             byte[] data;
             try
@@ -241,7 +242,7 @@ namespace Ferrotec.CvImageSaver40
 
         // 末尾の \ は閉じ引用符をエスケープしてしまうため取り除く
         static string Quote(string v) { return "\"" + (v ?? "").Trim().TrimEnd('\\', '/').Replace("\"", "") + "\""; }
-        public static string BuildArguments(XgxSettings s) { StringBuilder b = new StringBuilder(); b.Append("--ip ").Append(Quote(s.Ip)).Append(" --root ").Append(Quote(s.SpoolFolder)); if (!string.IsNullOrEmpty(s.VapiFolder) && s.VapiFolder.Trim() != "") b.Append(" --vapi-dir ").Append(Quote(s.VapiFolder)); if (s.SampleSec > 0 && s.SamplePause) b.Append(" --sample-sec ").Append(s.SampleSec); return b.ToString(); }
+        public static string BuildArguments(XgxSettings s) { StringBuilder b = new StringBuilder(); b.Append("--ip ").Append(Quote(s.Ip)).Append(" --root ").Append(Quote(s.SpoolFolder)); if (!string.IsNullOrEmpty(s.VapiFolder) && s.VapiFolder.Trim() != "") b.Append(" --vapi-dir ").Append(Quote(s.VapiFolder)); if (s.SampleMs > 0 && s.PauseActive) b.Append(" --sample-ms ").Append(s.SampleMs); return b.ToString(); }
         /// <summary>ブリッジの終了コードが「設定の誤り」（引数・32bit・Vapi.Net.dll の場所や読み込み・版の不一致）を表すか。</summary>
         public static bool IsConfigurationError(int code) { return code >= 2 && code <= 6; }
         /// <summary>V2-v4: Windows が異常終了させたときの終了コードか（0xC0000005＝アクセス違反 など）。ブリッジが検知したアクセス違反（40）も含む。</summary>
