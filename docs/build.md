@@ -81,7 +81,7 @@ config/
 `VB_FERROTEC_Common.dll` は `Microsoft.VisualBasic, Version=8.0.0.0` を参照しているが、.NET Framework 4.0 ではフレームワーク標準アセンブリの統合により GAC の 10.0.0.0 へバインドされる（同じ DLL を使う PoC の RemotingProbe.exe が実機 .NET 4.0 で動作済み）。追加の DLL や bindingRedirect は不要。
 
 ## 5. 設計上の要点
-- PullerView は **読取り専用**。clsPcObj のプロパティを読むだけで、VB_FERROTEC.exe／PLC へは書き込まない。
+- PullerView は **読取り専用**。clsPcObj のプロパティを読むだけで、VB_FERROTEC.exe／PLC へは書き込まない。例外: V2-v21 のデータ書込みウィンドウ（テスト用。操作者が「書込み」を押したときだけ `stcSendPLC` → `WriteMessage` で書込みを指示する。`docs/V2_v21.md`）。
 - 待受方式: VB_FERROTEC_SERVER を使わず PullerView が SocketPort/RemotePort の待受側になる（1 対 1 接続）。
 - X 軸 = 結晶長さ（`strINGOT_LENGTH`）。最大値／目盛は `PullerView.ini [Graph]`。
 - 工程は 13 状態（STATUS_CHECK … SHUTDOWN + OTHER）。`strPROCESS` が空／未知のときは OTHER。

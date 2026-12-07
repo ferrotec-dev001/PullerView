@@ -25,7 +25,7 @@ public partial class Surface
     static readonly Color ColUsl = Color.FromArgb(0xFF, 0x30, 0x30), ColUcl = Color.FromArgb(0x00, 0xB0, 0xF0), ColPv = Color.FromArgb(0x30, 0xFF, 0x30), ColSv = Color.White;
     public Rectangle GearRect, MinMaxRect, ProcModeRect; float mx; public event Action ProcModeClicked; ToolTip tip = MakeTip(); string lastTip = ""; public RectangleF ProcBoxRect;
     static ToolTip MakeTip() { ToolTip t = new ToolTip(); t.IsBalloon = true; t.ToolTipIcon = ToolTipIcon.Info; t.ToolTipTitle = "PullerView"; t.InitialDelay = 500; t.ReshowDelay = 300; t.AutoPopDelay = 10000; t.UseFading = true; return t; }
-    public bool Dragging; Point dragStart, formStart; public event Action Moved; public event Action GearClicked;
+    public bool Dragging; Point dragStart, formStart; public event Action Moved; public event Action GearClicked; public event Action WriteClicked; public Rectangle WriteRect;   // V2-v21: データ書込みアイコン（カメラの左）
 
     static Surface()
     {
@@ -54,6 +54,19 @@ public partial class Surface
         else if (!M.Maximized) h += Margin;   // 最小化時: コメント枠の下にも左右と同じクリアランス（Margin）を確保し、外枠線に隠れないようにする
         return h;
     }
+    /// <summary>データ書込みアイコン（鉛筆＋書込み先の線）。白のベクタ描画。</summary>
+    static void DrawWriteIcon(Graphics g, Rectangle r)
+    {
+        float x = r.X, y = r.Y;
+        using (Pen p = new Pen(Color.White, 1.6f)) using (SolidBrush b = new SolidBrush(Color.White))
+        {
+            p.LineJoin = LineJoin.Round;
+            g.DrawPolygon(p, new[] { new PointF(x + 14.5f, y + 3.5f), new PointF(x + 18.5f, y + 7.5f), new PointF(x + 9f, y + 17f), new PointF(x + 5f, y + 13f) });   // 軸
+            g.FillPolygon(b, new[] { new PointF(x + 5f, y + 13f), new PointF(x + 9f, y + 17f), new PointF(x + 3.5f, y + 18.5f) });   // 先
+            g.DrawLine(p, x + 12.2f, y + 5.8f, x + 16.2f, y + 9.8f);
+            g.DrawLine(p, x + 11.5f, y + 19f, x + 19f, y + 19f);   // 書込み先
+        }
+    }
     static Font F(float pt, FontStyle st) { return new Font(M.FontName(), pt, st, GraphicsUnit.Point); }
 
     public void OnMouseDown(MouseEventArgs e)
@@ -61,6 +74,7 @@ public partial class Surface
         if (e.Button != MouseButtons.Left) return;
         if (M.IconMode) { Dragging = true; dragStart = Control.MousePosition; formStart = FindForm().Location; return; }   // v50: アイコン化中もドラッグで移動（復帰はダブルクリック）
         if (GearRect.Contains(e.Location)) { if (GearClicked != null) GearClicked(); return; }
+        if (WriteRect.Contains(e.Location)) { if (WriteClicked != null) WriteClicked(); return; }
         if (!VisionRect.IsEmpty && VisionRect.Contains(e.Location))
         {   // V2: 右欄（VisionView）の開閉。最小化中に押したときは最大化して開く
             if (!M.Maximized) { M.Maximized = true; VisionIni.Pane = true; } else VisionIni.Pane = !VisionIni.Pane;
@@ -79,7 +93,7 @@ public partial class Surface
     {
         if (Dragging) { Point p = Control.MousePosition; FindForm().Location = new Point(formStart.X + p.X - dragStart.X, formStart.Y + p.Y - dragStart.Y); return; }
         if (evDrag) { SetEvScroll(evDragPanel, evDragStart + (e.Y - evDragY)); return; }
-        string t = TipText(e.Location); bool hand = !M.IconMode && (SnapOkRect.Contains(e.Location) || SnapNgRect.Contains(e.Location) || GearRect.Contains(e.Location) || VisionRect.Contains(e.Location) || MinMaxRect.Contains(e.Location) || ProcModeRect.Contains(e.Location) || GraphRect.Contains(e.Location) || EventRect.Contains(e.Location));
+        string t = TipText(e.Location); bool hand = !M.IconMode && (SnapOkRect.Contains(e.Location) || SnapNgRect.Contains(e.Location) || GearRect.Contains(e.Location) || WriteRect.Contains(e.Location) || VisionRect.Contains(e.Location) || MinMaxRect.Contains(e.Location) || ProcModeRect.Contains(e.Location) || GraphRect.Contains(e.Location) || EventRect.Contains(e.Location));
         Cursor = hand ? Cursors.Hand : Cursors.SizeAll;
         if (t != lastTip) { lastTip = t; tip.SetToolTip(Owner, t); Invalidate(new Rectangle(0, 0, Width, TitleH)); }
     }
@@ -89,6 +103,7 @@ public partial class Surface
         if (!M.S.Tips) return "";
         if (M.IconMode) return Lx.T("アイコン表示中\nドラッグ: 移動　ダブルクリック: ウィンドウを表示\n右クリック: メニュー", "Icon mode\nDrag: move   Double-click: show window\nRight-click: menu", "图标模式\n拖动: 移动　双击: 显示窗口\n右键: 菜单");
         if (GearRect.Contains(p)) return Lx.T("設定\nグラフ設定（DataSetting.ini）／ログ設定／表示設定を開きます", "Settings\nOpens Graph settings (DataSetting.ini) / Log settings / Display settings", "设置\n打开图表设置（DataSetting.ini）/日志设置/显示设置");
+        if (WriteRect.Contains(p)) return Lx.T("データ書込み\nRemotingService 経由で PLC へ値を書き込むウィンドウを開きます（テスト用）", "Data write\nOpens the window for writing values to the PLC via RemotingService (for testing)", "数据写入\n打开通过 RemotingService 向 PLC 写入数值的窗口（测试用）");
         if (VisionRect.Contains(p)) return Lx.T("VisionView（晶線解析）\n右欄（判定・真偽度・解析画像・座標展開グラフ）を開く／畳む", "VisionView (seam analysis)\nShow / hide the right pane (judgement, confidence, image, unfolded graph)", "VisionView（晶线解析）\n打开／收起右栏（判定・真伪度・解析图像・坐标展开图）");
         if (SnapOkRect.Contains(p)) return Lx.T("OKへ保存\n表示中の画像を OK_SNAP フォルダへ保存します（判定基準は変わりません）", "Save to OK\nSaves the displayed image to the OK_SNAP folder (judgement criteria are not changed)", "保存到 OK\n将当前图像保存到 OK_SNAP 文件夹（不改变判定基准）");
         if (SnapNgRect.Contains(p)) return Lx.T("NGへ保存\n表示中の画像を NG_SNAP フォルダへ保存します（判定基準は変わりません）", "Save to NG\nSaves the displayed image to the NG_SNAP folder (judgement criteria are not changed)", "保存到 NG\n将当前图像保存到 NG_SNAP 文件夹（不改变判定基准）");
@@ -108,7 +123,7 @@ public partial class Surface
     {
         if (e.Button != MouseButtons.Left) return;
         if (M.IconMode) { Dragging = false; M.RestoreFromIcon(); return; }   // v50: アイコンはダブルクリックで復帰
-        if (e.Y >= TitleH || GearRect.Contains(e.Location) || VisionRect.Contains(e.Location) || MinMaxRect.Contains(e.Location) || ProcModeRect.Contains(e.Location) || GraphRect.Contains(e.Location) || EventRect.Contains(e.Location)) return;
+        if (e.Y >= TitleH || GearRect.Contains(e.Location) || WriteRect.Contains(e.Location) || VisionRect.Contains(e.Location) || MinMaxRect.Contains(e.Location) || ProcModeRect.Contains(e.Location) || GraphRect.Contains(e.Location) || EventRect.Contains(e.Location)) return;
         Dragging = false; M.EnterIcon("タイトル行ダブルクリック");
     }
     public void OnMouseLeave(EventArgs e) { lastTip = ""; Invalidate(new Rectangle(0, 0, Width, TitleH)); }
@@ -152,7 +167,7 @@ public partial class Surface
             if (new Rectangle(0, 0, Width, Height).Contains(mp0)) using (SolidBrush b = new SolidBrush(Color.FromArgb(40, 255, 255, 255))) using (GraphicsPath gp = Rounded(new RectangleF(0, 0, Width, Height), 8)) g.FillPath(b, gp);
             Logo.DrawMark(g, new RectangleF(11, 4, 22, 22));
             using (Pen pn = new Pen(Color.FromArgb(0xA0, 0xA0, 0xA0), 1f)) using (GraphicsPath gp = Rounded(new RectangleF(0.5f, 0.5f, Width - 1, Height - 1), 8)) g.DrawPath(pn, gp);
-            GearRect = MinMaxRect = ProcModeRect = GraphRect = EventRect = VisionRect = SnapOkRect = SnapNgRect = Rectangle.Empty; for (int i = 0; i < 4; i++) EventAreas[i] = Rectangle.Empty;
+            GearRect = MinMaxRect = ProcModeRect = GraphRect = EventRect = WriteRect = VisionRect = SnapOkRect = SnapNgRect = Rectangle.Empty; for (int i = 0; i < 4; i++) EventAreas[i] = Rectangle.Empty;
             return;
         }
         // ---- タイトル行 ----
@@ -172,13 +187,15 @@ public partial class Surface
         DrawViewIcons(g, GraphRect, EventRect, M.ViewEvents);
         VisionRect = VisionCfg.Enable ? new Rectangle(Width - 178, 4, 22, 22) : Rectangle.Empty;   // V2: 右欄（VisionView）の表示切替（カメラのアイコン）
         if (!VisionRect.IsEmpty) { if (VisionRect.Contains(mp)) using (SolidBrush b = new SolidBrush(Color.FromArgb(50, 255, 255, 255))) g.FillEllipse(b, VisionRect); DrawCamIcon(g, VisionRect, VisionIni.Pane && M.Maximized); }
+        WriteRect = new Rectangle(Width - (VisionRect.IsEmpty ? 178 : 206), 4, 22, 22);   // V2-v21: データ書込み（カメラのアイコンの左。カメラが無いときはその位置）
+        if (WriteRect.Contains(mp)) using (SolidBrush b = new SolidBrush(Color.FromArgb(50, 255, 255, 255))) g.FillEllipse(b, WriteRect); DrawWriteIcon(g, WriteRect);
         if (!M.ProcAuto)   // 手動モード: 工程名の白箱を琥珀色にして「手動固定」を明示
         {
             using (GraphicsPath gp = Rounded(box, 2)) using (SolidBrush b = new SolidBrush(Color.FromArgb(0xFF, 0xC1, 0x07))) g.FillPath(b, gp);
             using (Font f = F(9f, FontStyle.Bold)) { StringFormat sf = new StringFormat(); sf.Alignment = StringAlignment.Center; sf.LineAlignment = StringAlignment.Center; g.DrawString(M.Abbr, f, Brushes.Black, box, sf); }
             using (Font f = F(6.5f, FontStyle.Regular)) g.DrawString(Lx.T("手動", "Manual", "手动"), f, new SolidBrush(Color.FromArgb(0xFF, 0xC1, 0x07)), box.Right + 3, 9);
         }
-        if (VisionCfg.Enable && !PaneOpen) DrawJudgeBadge(g, box.Right + (M.ProcAuto ? 6 : 34), Width - 182);   // V2: 右欄を畳んでいる間は判定をタイトル行に出す
+        if (VisionCfg.Enable && !PaneOpen) DrawJudgeBadge(g, box.Right + (M.ProcAuto ? 6 : 34), WriteRect.X - 4);   // V2: 右欄を畳んでいる間は判定をタイトル行に出す
         DrawGearSolid(g, GearRect);   // 歯車は白ベタ塗りのベクタ描画（透過を強めてもかすれない）
         DrawCircleArrow(g, MinMaxRect, M.Maximized);
         int y = TitleH;

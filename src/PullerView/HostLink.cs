@@ -48,8 +48,47 @@ namespace PullerView
         }
     }
 
+    /// <summary>PLC 書込み 1 件（V2-v21 データ書込みウィンドウ）。Data は 1 ワードずつ（符号付き 16 bit）。</summary>
+    public class PlcWrite
+    {
+        public string Device = "R"; public int Address; public int[] Data;
+        public string Text { get { return Device + Address + "  " + (Data.Length * 16) + "Bit  [" + string.Join(", ", Array.ConvertAll(Data, delegate (int x) { return x + " (0x" + (x & 0xFFFF).ToString("X4") + ")"; })) + "]"; } }
+    }
+
     public class HostLink
     {
+        /// <summary>最後に作った HostLink（データ書込みウィンドウ用）。模擬データで動かしているときは null。</summary>
+        public static HostLink Active;
+        public HostLink() { Active = this; }
+        /// <summary>V2-v21: VB_FERROTEC.exe に PLC 書込みを指示する。clsPcObj.stcSendPLC を設定し WriteMessage(eBTN_Execute, ePLC) を呼ぶと、VB_FERROTEC.exe が sub_Plc_Set で PLC へ書く。
+        /// 戻り値: null＝要求を送信できた（PLC に書けたかどうかは VB_FERROTEC.exe 側でしか分からない）／それ以外＝エラーの内容。UI スレッド以外から呼ぶこと（コールバックの完了まで戻らない）。</summary>
+        public string WritePlc(List<PlcWrite> list)
+        {
+            object pc = latestPc; if (pc == null) return "VB_FERROTEC.exe が接続していません";
+            if (list == null || list.Count == 0) return "書込み項目がありません";
+            try
+            {
+                Type tPc = pc.GetType(); System.Reflection.Assembly asm = tPc.Assembly;
+                Type tSend = asm.GetType("VB_FERROTEC_Common.TP_SendPLC", true), tItem = asm.GetType("VB_FERROTEC_Common.TP_SendPLCData", true), tBtn = asm.GetType("VB_FERROTEC_Common.Enum_ButtonEvent", true), tForm = asm.GetType("VB_FERROTEC_Common.Enum_FormID", true);
+                int handlers = -1; try { System.Reflection.FieldInfo ev = tPc.BaseType.GetField("WriteMsgEventEvent", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance); Delegate d = ev == null ? null : ev.GetValue(pc) as Delegate; if (ev != null) handlers = d == null ? 0 : d.GetInvocationList().Length; } catch (Exception) { }
+                if (handlers == 0) { Log.Write("PLC 書込み: 中止。VB_FERROTEC.exe が書込み通知（WriteMsgEvent）を登録していません"); return "VB_FERROTEC.exe が書込み通知（WriteMsgEvent）を登録していません"; }
+                Array items = Array.CreateInstance(tItem, list.Count); string[] readAddr = new string[list.Count];
+                for (int i = 0; i < list.Count; i++)
+                {
+                    PlcWrite w = list[i]; object item = Activator.CreateInstance(tItem);
+                    tItem.GetField("strDevice").SetValue(item, w.Device); tItem.GetField("strAddress").SetValue(item, w.Address.ToString()); tItem.GetField("intSize").SetValue(item, w.Data.Length); tItem.GetField("intDatas").SetValue(item, (int[])w.Data.Clone());
+                    items.SetValue(item, i); readAddr[i] = w.Address.ToString(); Log.Write("PLC 書込み要求: " + w.Text);
+                }
+                object send = Activator.CreateInstance(tSend); tSend.GetField("stcPLCData").SetValue(send, items); tSend.GetField("strReadAddr").SetValue(send, readAddr);
+                tPc.GetProperty("stcSendPLC").SetValue(pc, send, null);
+                DateTime t0 = DateTime.Now; tPc.GetMethod("WriteMessage").Invoke(pc, new object[] { Enum.ToObject(tBtn, 0), Enum.ToObject(tForm, 3) });   // eBTN_Execute, ePLC
+                int after = -1; try { System.Reflection.FieldInfo ev = tPc.BaseType.GetField("WriteMsgEventEvent", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance); Delegate d = ev == null ? null : ev.GetValue(pc) as Delegate; if (ev != null) after = d == null ? 0 : d.GetInvocationList().Length; } catch (Exception) { }
+                Log.Write("PLC 書込み要求: WriteMessage 完了 " + (DateTime.Now - t0).TotalMilliseconds.ToString("0") + " ms  通知先 " + handlers + " → " + after + " 件");
+                if (handlers > 0 && after == 0) return "VB_FERROTEC.exe へ通知を届けられませんでした（通知先が無くなりました）";   // clsBaseObj.WriteMessage は失敗した通知先を自動で外す
+                return null;
+            }
+            catch (Exception ex) { Exception e = ex.InnerException ?? ex; Log.Write("PLC 書込み要求: 失敗 " + e); return e.GetType().Name + ": " + e.Message; }
+        }
         bool mcSkipLogged;   // 「上書きしない」ログは接続ごとに 1 回
         public int RemotePort = 10030, SocketPort = 10031; public string BindIp = "";
         public char STX = (char)2, ETX = (char)3; public string FromId = "02", ToId = "01", WsId = "01";

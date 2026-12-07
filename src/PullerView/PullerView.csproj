@@ -59,6 +59,7 @@
     <Compile Include="HostLink.cs" />
     <Compile Include="HostWatch.cs" />
     <Compile Include="WinEventTrigger.cs" />
+    <Compile Include="WriteForm.cs" />
     <Compile Include="Ini.cs" />
     <Compile Include="Logo.cs" />
     <Compile Include="McMeta.cs" />

@@ -72,6 +72,16 @@ namespace PullerView
             if (mode == "--logos" && args.Length >= 2) { using (Bitmap b = Logo.Sheet()) b.Save(args[1]); return; }
             if (mode == "--render" && args.Length >= 2) { Render(args); return; }
             if (mode == "--render-settings" && args.Length >= 2) { RenderSettings(args); return; }
+            if (mode == "--render-write" && args.Length >= 2)
+            {   // 描画検証: PullerView.exe --render-write out.png   （PVMOCK_LANG=0/1/2、PVMOCK_WDEMO=1 で表に例を入れる）
+                M.Sim = true; string lw = Environment.GetEnvironmentVariable("PVMOCK_LANG"); if (lw != null) M.S.Lang = int.Parse(lw);
+                using (WriteForm f = new WriteForm())
+                {
+                    if (Environment.GetEnvironmentVariable("PVMOCK_WDEMO") == "1") { WriteRow[] r = WriteData.Rows; r[0].Addr = "110452"; r[0].Val = "1234"; r[0].On = true; r[1].Addr = "110200"; r[1].Fmt = 1; r[1].Bits = 32; r[1].Val = "0001E240"; r[2].Addr = "104014"; r[2].Fmt = 2; r[2].Val = "0000000000000101"; r[2].On = true; r[3].Addr = "33600"; r[3].Bits = 32; r[3].Val = "-100000"; }
+                    f.Show(); Application.DoEvents(); using (Bitmap b = new Bitmap(f.ClientSize.Width, f.ClientSize.Height)) { f.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(args[1]); }
+                }
+                return;
+            }
             if (mode == "--render-roi" && args.Length >= 4)
             {   // 描画検証: PullerView.exe --render-roi out.png <画像> <工程>
                 M.Sim = true; VisionIni.Load(); VisionCfg.Enable = true; VisionCfg.ProcSource = 1; VisionCfg.Proc = Math.Max(0, Array.IndexOf(VV.ProcNames, args[3].ToUpperInvariant())); VisionCfg.DelaySec = 0;
@@ -101,6 +111,7 @@ namespace PullerView
             Rectangle wa = Screen.PrimaryScreen.WorkingArea; pv.Location = PullerViewForm.ClampToScreen(new Point(wa.Left + pv.OffX, wa.Top + pv.OffY), Surface.CurW, Surface.TotalHeight());
             Action openSettings = delegate { using (SettingsForm f = new SettingsForm()) { f.Location = SettingsForm.PlaceNear(pv); f.ShowDialog(pv); } M.Fire(); };
             pv.Surf.GearClicked += openSettings; pv.SettingsRequested += openSettings;
+            pv.Surf.WriteClicked += delegate { using (WriteForm f = new WriteForm()) { f.Location = SettingsForm.PlaceNear(pv); f.ShowDialog(pv); } M.Fire(); };   // V2-v21: データ書込みウィンドウ
             M.Changed += delegate { pv.ApplyState(); };
             EventLog.Added += delegate { if (M.ViewEvents) pv.Redraw(); };   // v48: イベント追加時に一覧を更新
             M.ProcChanging += delegate (string prev) { pv.SaveCapture(prev); };   // v44: 工程切替時にメイン画面を JPG 保存
@@ -187,6 +198,7 @@ namespace PullerView
             HostLink link = new HostLink(); link.Configure(ini);
             Log.Line += delegate(string l) { Console.WriteLine(l); };
             M.Running = true; M.AutoStatusShown = true; M.Comm = false;
+            bool wtDone = false;
             object lk = new object();
             link.Sample += delegate(HostSample sm) { lock (lk) { M.Feed(sm); } };
             if (!link.Start()) { Console.WriteLine("NG " + link.LastError); return; }
@@ -195,6 +207,16 @@ namespace PullerView
             {
                 System.Threading.Thread.Sleep(1000);
                 lock (lk) { M.Watch(link.Connected && link.DataFresh); }
+                // 検証用: 環境変数 PV_WRITE_TEST="アドレス,int|hex|bin,16|32,値;..." があれば、接続 3 秒後に 1 回だけデータ書込みウィンドウと同じ経路（WriteData.Build → HostLink.WritePlc）で書き込む
+                string wtest = Environment.GetEnvironmentVariable("PV_WRITE_TEST");
+                if (wtest != null && !wtDone && link.Connected && link.Reads >= 3)
+                {
+                    wtDone = true; int ri = 0;
+                    foreach (string one in wtest.Split(new char[] { ';' })) { string[] q = one.Split(new char[] { ',' }); if (q.Length < 4 || ri >= WriteData.RowCount) continue; WriteRow r = WriteData.Rows[ri++]; r.Addr = q[0].Trim(); r.Fmt = q[1] == "hex" ? 1 : q[1] == "bin" ? 2 : 0; r.Bits = q[2] == "32" ? 32 : 16; r.Val = q[3].Trim(); r.On = q.Length < 5 || q[4] != "off"; }
+                    string werr; List<PlcWrite> wl2 = WriteData.Build(out werr);
+                    Console.WriteLine("[WTEST] build: " + (werr ?? (wl2.Count + " item(s)")));
+                    if (wl2 != null) { string res = link.WritePlc(wl2); Console.WriteLine("[WTEST] result: " + (res ?? "OK (request sent)")); }
+                }
                 HostSample sm = link.Last;
                 Console.WriteLine(DateTime.Now.ToString("HH:mm:ss.fff") + " [STAT] conn=" + (link.Connected ? 1 : 0) + " comm=" + (M.Comm ? 1 : 0) + " reads=" + link.Reads + " (+" + (link.Reads - lastReads) + ") fails=" + link.Fails
                     + " fresh=" + (link.DataFresh ? 1 : 0) + " stale=" + link.Stale + " bad=" + link.BadFrames + " proc=" + (sm == null ? "-" : sm.Process) + " len=" + (sm == null ? "-" : sm.IngotLen.ToString("0.0")) + " sess=" + link.SessionInfo
@@ -222,6 +244,7 @@ namespace PullerView
             Rectangle wa = Screen.PrimaryScreen.WorkingArea; pv.Location = PullerViewForm.ClampToScreen(new Point(wa.Left + M.S.PosX, wa.Top + M.S.PosY), Surface.CurW, Surface.TotalHeight());
             Action openSettings = delegate { using (SettingsForm f = new SettingsForm()) { f.Location = SettingsForm.PlaceNear(pv); f.ShowDialog(pv); } M.Fire(); };
             pv.Surf.GearClicked += openSettings; pv.SettingsRequested += openSettings;
+            pv.Surf.WriteClicked += delegate { using (WriteForm f = new WriteForm()) { f.Location = SettingsForm.PlaceNear(pv); f.ShowDialog(pv); } M.Fire(); };   // V2-v21: データ書込みウィンドウ
             M.Changed += delegate { pv.ApplyState(); };
             Timer tm = new Timer(); tm.Interval = 1000; tm.Tick += delegate { M.Tick(); }; tm.Start();
             VV.Start(); pv.Show(); pv.ApplyState();
