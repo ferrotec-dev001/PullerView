@@ -21,7 +21,7 @@ public class Settings
     public Color CmtColor = ColorTranslator.FromHtml("#FFD54F");
     public int CmtSize = 9;
     public bool CmtLeft = true;
-    public int CmtSpeed = 4;
+    public int CmtSpeed = 4; public int CmtTickMs = 100;   // V2-v23: コメントのスクロールを描き直す間隔 [ms]（40〜500。大きいほど軽い。速さは変わらない）
     public int JudgeSec = 2;
     public int Lang = 0;           // 0=日本語 1=English 2=中文
     public string FontName = "";   // 空=言語ごとの自動選択（ja: Meiryo UI → Yu Gothic UI / zh: Microsoft YaHei UI → Microsoft YaHei / en: Segoe UI）
@@ -73,7 +73,7 @@ public class Settings
             ini.Set("Window", "bgcolorRGB", Hex(BgColor)); ini.Set("Window", "opacity_pct", OpacityPct); ini.Set("Window", "bg_only", BgOnly ? 1 : 0); ini.Set("Window", "tips", Tips ? 1 : 0); ini.Set("Window", "lang", Lang); ini.Set("Window", "font", FontName); ini.Set("Window", "font_render", FontRender);
             ini.Set("Window", "standalone", Standalone ? 1 : 0); ini.Set("Data", "mcmeta_update", McMetaUpdate ? 1 : 0); ini.Set("Window", "pos_x", PosX); ini.Set("Window", "pos_y", PosY);
             ini.Set("Graph", "proc_mode", ProcAuto ? "auto" : "manual"); ini.Set("Graph", "manual_proc", M.Procs[Math.Max(0, Math.Min(M.Procs.Length - 1, ManualProc))]);
-            ini.Set("Comment", "colorRGB", Hex(CmtColor)); ini.Set("Comment", "size_pt", CmtSize); ini.Set("Comment", "scroll_left", CmtLeft ? 1 : 0); ini.Set("Comment", "speed", CmtSpeed);
+            ini.Set("Comment", "colorRGB", Hex(CmtColor)); ini.Set("Comment", "size_pt", CmtSize); ini.Set("Comment", "scroll_left", CmtLeft ? 1 : 0); ini.Set("Comment", "speed", CmtSpeed); ini.Set("Comment", "tick_ms", CmtTickMs);
             if (!ini.Has("Host")) { ini.Set("Host", "remote_port", 10030); ini.Set("Host", "socket_port", 10031); ini.Set("Host", "bind_ip", ""); ini.Set("Host", "application_ini", ""); ini.Set("Host", "stale_sec", 5); ini.Set("Host", "heartbeat_timeout_sec", 60); ini.Set("Host", "io_offset_words", 200); ini.Set("Host", "sum_items", "17+101,22+105,23+107,27+111,29+113,19+103,35+123,39+125,42+130,46+132,71+109"); ini.Set("Host", "common_dll", "VB_FERROTEC_Common.dll"); ini.Set("Host", "autostatus_title", "frmAutoStatus"); ini.Set("Host", "autostatus_size", "1126,670"); ini.Set("Host", "process_name", "VB_FERROTEC"); }
             if (!ini.Has("Ment")) { ini.Set("Ment", "stx", 2); ini.Set("Ment", "etx", 3); ini.Set("Ment", "from_id", "02"); ini.Set("Ment", "to_id", "01"); ini.Set("Ment", "worksection_id", "01"); }
             ini.Save(IniFile, new string[] {
@@ -148,6 +148,7 @@ public class Settings
             if (d.TryGetValue("size_pt", out v) && int.TryParse(v, out iv) && iv >= 8 && iv <= 24) s.CmtSize = iv;
             if (d.TryGetValue("scroll_left", out v)) s.CmtLeft = v != "0";
             if (d.TryGetValue("speed", out v) && int.TryParse(v, out iv) && iv >= 1 && iv <= 10) s.CmtSpeed = iv;
+            if (d.TryGetValue("tick_ms", out v) && int.TryParse(v, out iv) && iv >= 40 && iv <= 500) s.CmtTickMs = iv;
             M.Log("PullerView.ini 読込: X軸最大=" + s.XMax + "mm 目盛=" + (s.XSpan > 0 ? s.XSpan + "mm" : "自動") + " モード=" + (s.XMode == 0 ? "共通" : s.XMode == 1 ? "工程別" : "自動拡張 " + s.XStep + "mm"));
         }
         catch (Exception ex) { M.Log("PullerView.ini 読込失敗（既定値を使用）: " + ex.Message); }

@@ -34,7 +34,7 @@ public partial class Surface
     public Surface(PullerViewForm owner)
     {
         Owner = owner;
-        tick = new Timer(); Timer t = tick; t.Interval = 40; t.Tick += delegate { if (Owner.Closing) return; if (M.CommentItems().Count > 0 || !M.DataOk) { mx += 0.6f * M.S.CmtSpeed; Owner.RedrawScroll(); } else if (mx != 0) { mx = 0; Owner.Redraw(); } }; t.Start();
+        tick = new Timer(); Timer t = tick; t.Interval = Math.Max(40, M.S.CmtTickMs); t.Tick += delegate { if (Owner.Closing) return; int ti = Math.Max(40, M.S.CmtTickMs); if (t.Interval != ti) t.Interval = ti; if (M.CommentItems().Count > 0 || !M.DataOk) { mx += 0.6f * M.S.CmtSpeed * ti / 40f; Owner.RedrawScroll(); } else if (mx != 0) { mx = 0; Owner.Redraw(); } }; t.Start();
     }
     Point PointToClient(Point p) { return Owner.PointToClient(p); }
     Form FindForm() { return Owner; }
@@ -575,7 +575,7 @@ public class PullerViewForm : Form
     }
     // V2-v20: 描画の負荷を下げる。全体の絵（baseBmp。コメント行の文字を除く）は内容が変わったときと 0.5 秒ごとにだけ作り直し、
     //         コメントのスクロール（40 ms ごと）では、その絵を複写して文字だけを描く。
-    Bitmap baseBmp; DateTime baseAt = DateTime.MinValue; const int BaseMaxAgeMs = 500;
+    Bitmap baseBmp; DateTime baseAt = DateTime.MinValue; const int BaseMaxAgeMs = 1000;
     public void Redraw() { Draw(true); }
     public void RedrawScroll() { Draw(false); }
     void Draw(bool full)
@@ -590,7 +590,7 @@ public class PullerViewForm : Form
             {
                 if (baseBmp != null) { baseBmp.Dispose(); baseBmp = null; }
                 Surf.SkipCmtText = true; try { baseBmp = RenderBitmap(); } finally { Surf.SkipCmtText = false; }
-                baseAt = DateTime.Now;
+                baseAt = DateTime.Now; Perf.Add(6, (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
             }
             if (bmp != null) bmp.Dispose(); bmp = baseBmp.Clone(new Rectangle(0, 0, baseBmp.Width, baseBmp.Height), PixelFormat.Format32bppArgb);
             if (!Surf.CmtRect.IsEmpty) using (Graphics g = Graphics.FromImage(bmp)) { g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = M.TextHint(true); Surf.DrawCmtText(g, Surf.CmtRect); }

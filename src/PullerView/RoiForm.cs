@@ -15,9 +15,9 @@ namespace PullerView
         public RoiPanel(int proc)
         {
             pi = proc; pc = VisionCfg.P[proc]; oRoi = pc.Roi; oAuto = pc.RoiAuto; ox = pc.Rx; oy = pc.Ry; ow = pc.Rw; oh = pc.Rh;
-            Fetch(); tm.Interval = 500; tm.Tick += delegate { if (VV.Frames != seen) { Fetch(); Invalidate(); } }; tm.Start();
+            System.Threading.Interlocked.Increment(ref VV.FullWanted); VV.BuildFullNow(); Fetch(); tm.Interval = 500; tm.Tick += delegate { if (VV.Frames != seen) { Fetch(); Invalidate(); } }; tm.Start();
         }
-        protected override void Dispose(bool disposing) { if (disposing) { tm.Stop(); tm.Dispose(); if (img != null) img.Dispose(); } base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) { if (disposing) { System.Threading.Interlocked.Decrement(ref VV.FullWanted); tm.Stop(); tm.Dispose(); if (img != null) img.Dispose(); } base.Dispose(disposing); }
         protected override void OnTouched() { M.Fire(); }
         void Set(Action a) { a(); Touch(); }
         public void Cancel() { pc.Roi = oRoi; pc.RoiAuto = oAuto; pc.Rx = ox; pc.Ry = oy; pc.Rw = ow; pc.Rh = oh; }

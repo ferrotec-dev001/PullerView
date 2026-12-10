@@ -72,6 +72,14 @@ namespace PullerView
             if (mode == "--logos" && args.Length >= 2) { using (Bitmap b = Logo.Sheet()) b.Save(args[1]); return; }
             if (mode == "--render" && args.Length >= 2) { Render(args); return; }
             if (mode == "--render-settings" && args.Length >= 2) { RenderSettings(args); return; }
+            if (mode == "--render-adjust" && args.Length >= 3)
+            {   // 描画検証: PullerView.exe --render-adjust out.png 画像ファイル [black white gamma detail]  （ファイル名の末尾 _NECK などで工程を決める。PVMOCK_LANG=0/1/2）
+                M.Sim = true; string la = Environment.GetEnvironmentVariable("PVMOCK_LANG"); if (la != null) M.S.Lang = int.Parse(la); VisionIni.Load();
+                VFrame vf = VV.ProcessImage(System.IO.File.ReadAllBytes(args[2]), System.IO.Path.GetFileName(args[2]), DateTime.Now, true); int pr = vf != null && vf.Proc >= 0 ? vf.Proc : 0; VisionProcCfg pcf = VisionCfg.P[pr];
+                if (args.Length >= 7) { pcf.DispAdj = true; pcf.DispBlack = int.Parse(args[3]); pcf.DispWhite = int.Parse(args[4]); pcf.DispGamma = double.Parse(args[5], System.Globalization.CultureInfo.InvariantCulture); pcf.DispDetail = double.Parse(args[6], System.Globalization.CultureInfo.InvariantCulture); }
+                using (AdjustForm f = new AdjustForm(pr)) { f.FormBorderStyle = FormBorderStyle.None; f.Show(); Application.DoEvents(); using (Bitmap b = new Bitmap(f.ClientSize.Width, f.ClientSize.Height)) { f.DrawToBitmap(b, new Rectangle(0, 0, b.Width, b.Height)); b.Save(args[1]); } }
+                return;
+            }
             if (mode == "--render-write" && args.Length >= 2)
             {   // 描画検証: PullerView.exe --render-write out.png   （PVMOCK_LANG=0/1/2、PVMOCK_WDEMO=1 で表に例を入れる）
                 M.Sim = true; string lw = Environment.GetEnvironmentVariable("PVMOCK_LANG"); if (lw != null) M.S.Lang = int.Parse(lw);

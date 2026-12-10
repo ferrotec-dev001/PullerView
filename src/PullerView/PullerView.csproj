@@ -49,6 +49,7 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="AdjustForm.cs" />
     <Compile Include="DefaultFiles.cs" />
     <Compile Include="Forms.cs" />
     <Compile Include="Perf.cs" />
