@@ -1,6 +1,6 @@
 ﻿// AdjustForm.cs — 画像調整画面（V2-v23）
-// 最新の画像（解析する範囲）を見ながら、表示画像の明るさ（黒レベル・白レベル・ガンマ）と凹凸強調を工程ごとに調整する。
-// ここで調整するのは画面に表示する画像だけで、晶線の解析には影響しない（「鮮鋭化」だけは解析と表示の両方に効く）。
+// 最新の画像（解析する範囲）を見ながら、画像の明るさ（黒レベル・白レベル・ガンマ）と凹凸強調を工程ごとに調整する。
+// V2-v24: 調整は解析の前に掛ける。解析と表示が同じ画像を使う（検出結果が変わる）。
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -46,7 +46,8 @@ namespace PullerView
             try
             {
                 int dw = AreaW - 16, dh = (int)Math.Round(dw * (double)ih / iw); if (dh > AreaH - 16) { dh = AreaH - 16; dw = (int)Math.Round(dh * (double)iw / ih); }
-                double sc; Bitmap b = VV.RenderDisp(px, 0, iw, ih, iw * ibpp, false, ibpp, Math.Max(16, Math.Min(dw, iw)), view == 0 ? pc : null, out sc); if (prev != null) prev.Dispose(); prev = b;
+                bool adj = view == 0 && pc.DispAdj; byte[] src = adj ? VV.Adjust(px, 0, iw, ih, iw * ibpp, false, ibpp, pc) : px;   // 解析と同じ処理（V2-v24）
+                double sc; Bitmap b = VV.RenderDisp(src, 0, iw, ih, iw * ibpp, false, ibpp, Math.Max(16, Math.Min(dw, iw)), adj ? pc : null, out sc); if (prev != null) prev.Dispose(); prev = b;
             }
             catch (Exception ex) { M.Log("画像調整: プレビューを作れません — " + ex.Message); }
         }
@@ -78,27 +79,27 @@ namespace PullerView
                 using (Pen p = new Pen(Color.FromArgb(0xB0, 0xB0, 0xB8))) for (int i = 0; i < 256; i++) { int hh = (int)Math.Min(58, 58.0 * hist[i] / histMax); if (hh > 0) g.DrawLine(p, hr.X + 5 + i, hr.Bottom - 4, hr.X + 5 + i, hr.Bottom - 4 - hh); }
                 if (pc.DispAdj) using (Pen p = new Pen(CY, 1.5f)) { g.DrawLine(p, hr.X + 5 + pc.DispBlack, hr.Y + 12, hr.X + 5 + pc.DispBlack, hr.Bottom - 3); g.DrawLine(p, hr.X + 5 + pc.DispWhite, hr.Y + 12, hr.X + 5 + pc.DispWhite, hr.Bottom - 3); }
                 Txt(g, Lx.T("明るさの分布（左=暗 右=明）", "Brightness histogram (dark → bright)", "亮度分布（左=暗 右=亮）"), 7f, GR, hr.X + 4, hr.Y - 1, false);
-                string tag = view == 0 ? (pc.DispAdj ? Lx.T("調整後", "Adjusted", "调整后") : Lx.T("調整 OFF（従来の表示）", "Adjust OFF (previous display)", "调整 OFF（原来的显示）")) : Lx.T("調整前（従来の表示）", "Before (previous display)", "调整前（原来的显示）");
+                string tag = view == 0 ? (pc.DispAdj ? Lx.T("調整後", "Adjusted", "调整后") : Lx.T("調整 OFF", "Adjust OFF", "调整 OFF")) : Lx.T("調整前", "Before", "调整前");
                 using (SolidBrush b = new SolidBrush(Color.FromArgb(190, 0x14, 0x14, 0x18))) g.FillRectangle(b, area.X + 8, area.Y + 8, TW(g, tag, 9f) + 12, 22); Txt(g, tag, 9f, view == 0 && pc.DispAdj ? CY : AMB, area.X + 14, area.Y + 10, false);
             }
             int y = 490, x = 24;
-            ToggleRow(g, x, y, 250, Lx.T("表示を調整する（" + pc.Name + "）", "Adjust the display (" + pc.Name + ")", "调整显示（" + pc.Name + "）"), pc.DispAdj, delegate (bool v) { Set(delegate { pc.DispAdj = v; if (v) view = 0; }); });
+            ToggleRow(g, x, y, 250, Lx.T("画像を調整する（" + pc.Name + "）", "Adjust the image (" + pc.Name + ")", "调整图像（" + pc.Name + "）"), pc.DispAdj, delegate (bool v) { Set(delegate { pc.DispAdj = v; if (v) view = 0; }); });
             int bx = x + 266; bx += Segment(g, bx, y + 1, 32, new[] { Lx.T("調整後", "After", "调整后"), Lx.T("調整前", "Before", "调整前") }, view, delegate (int i) { view = i; Render(); Invalidate(); }, 9f, 16) + 10;
             bx = Btn(g, bx, y + 1, Lx.T("自動調整", "Auto", "自动调整"), false, Auto, Lx.T("この画像の明るさの分布から黒レベル・白レベルを決めます", "Set black/white levels from this image's histogram", "根据此图像的亮度分布决定黑电平和白电平")).Right + 8;
             Btn(g, bx, y + 1, Lx.T("初期値", "Reset", "初始值"), false, delegate { Set(delegate { pc.DispBlack = 0; pc.DispWhite = 255; pc.DispGamma = 1.0; pc.DispDetail = 0; }); }, null);
-            string[] lb = { Lx.T("黒レベル", "Black level", "黑电平"), Lx.T("白レベル", "White level", "白电平"), Lx.T("ガンマ", "Gamma", "伽马"), Lx.T("凹凸強調", "Detail", "凹凸强调"), Lx.T("鮮鋭化 ※", "Sharpen *", "锐化 ※") };
+            string[] lb = { Lx.T("黒レベル", "Black level", "黑电平"), Lx.T("白レベル", "White level", "白电平"), Lx.T("ガンマ", "Gamma", "伽马"), Lx.T("凹凸強調", "Detail", "凹凸强调"), Lx.T("鮮鋭化", "Sharpen", "锐化") };
             Func<double>[] gt = { delegate { return pc.DispBlack; }, delegate { return pc.DispWhite; }, delegate { return pc.DispGamma; }, delegate { return pc.DispDetail; }, delegate { return pc.Sharp; } };
             Action<double>[] st = { delegate (double v) { pc.DispBlack = (int)Math.Round(v); }, delegate (double v) { pc.DispWhite = (int)Math.Round(v); }, delegate (double v) { pc.DispGamma = v; }, delegate (double v) { pc.DispDetail = v; }, delegate (double v) { pc.Sharp = v; } };
             double[] mn = { 0, 1, 0.2, 0, 0 }, mx = { 254, 255, 3, 8, 10 }, sp = { 5, 5, 0.1, 0.5, 0.5 };
             for (int i = 0; i < 5; i++)
             {
-                int fx = x + i * 134, ii = i; Txt(g, lb[i], 8.5f, i == 4 ? AMB : GR, fx, y + 42, false);
+                int fx = x + i * 134, ii = i; Txt(g, lb[i], 8.5f, GR, fx, y + 42, false);
                 NumField nf = Field("adj" + i, lb[i], gt[i], st[i], i < 2, new Rectangle(fx, y + 60, 100, 32), mn[i], mx[i], sp[i]); NumBox(g, nf.R, nf, "");
-                Slider(g, new Rectangle(fx - 8, y + 94, 116, 26), gt[i](), mn[i], mx[i], delegate (double v) { st[ii](ii < 2 ? Math.Round(v) : Math.Round(v * 10) / 10); Touch(); }, i == 4 ? AMB : CY);
+                Slider(g, new Rectangle(fx - 8, y + 94, 116, 26), gt[i](), mn[i], mx[i], delegate (double v) { st[ii](ii < 2 ? Math.Round(v) : Math.Round(v * 10) / 10); Touch(); }, CY);
             }
-            Txt(g, Lx.T("ここでの調整は表示だけに効き、晶線の解析結果は変わりません。　※ 鮮鋭化は解析にも効きます（検出結果が変わります）",
-                         "These adjustments affect the display only, not the seam analysis.   * Sharpen also affects the analysis (results change)",
-                         "此处的调整只影响显示，不改变晶线解析结果。　※ 锐化也影响解析（检出结果会变化）"), 7.5f, GR, x, y + 124, false);
+            Txt(g, Lx.T("ここでの調整は解析と表示の両方に効きます（調整後の画像で晶線を検出します。検出結果が変わるので、閾値を確認してください）",
+                         "These adjustments affect both the analysis and the display (seams are detected on the adjusted image; check the thresholds)",
+                         "此处的调整同时影响解析和显示（用调整后的图像检出晶线。检出结果会变化，请确认阈值）"), 7.5f, AMB, x, y + 124, false);
             if (px != null) Txt(g, Lx.T("解析範囲 ", "Analysed area ", "解析范围 ") + iw + "×" + ih + (imgProc >= 0 && imgProc != pi ? Lx.T("　※ 表示中の画像は別の工程（" + VisionCfg.P[imgProc].Name + "）のものです", "   * The image shown belongs to another process (" + VisionCfg.P[imgProc].Name + ")", "　※ 显示的图像属于其他工程（" + VisionCfg.P[imgProc].Name + "）") : ""), 7.5f, imgProc >= 0 && imgProc != pi ? AMB : GR, x, y + 140, false);
             string[] bt = { Lx.T("キャンセル", "Cancel", "取消"), "OK" };
             for (int i = 0; i < 2; i++)

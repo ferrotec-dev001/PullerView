@@ -14,7 +14,7 @@ namespace PullerView
         public int Hidden;                        // 0=off 1=hold 2=predict
         public int HoldSec = 20, MarginDeg = 5, LostSec = 60; public bool Decided;
         public int Score = 1, Peak = 1; public double PartnerRatio = 0.6;   // V2-v14（輝度方式）: Score 0=abs 1=sigma（偏差）／Peak 0=all 1=top（最大の山＋晶線間隔の相手のみ）
-        public bool DispAdj; public int DispBlack = 0, DispWhite = 255; public double DispGamma = 1.0, DispDetail = 0;   // V2-v23 表示の調整（解析には影響しない）: 黒レベル・白レベル・ガンマ・凹凸強調
+        public bool DispAdj; public int DispBlack = 0, DispWhite = 255; public double DispGamma = 1.0, DispDetail = 0;   // 画像調整（V2-v24: 解析と表示の両方に効く）: 黒レベル・白レベル・ガンマ・凹凸強調
         public double Sharp = 0, SharpSigma = 1.5;   // 鮮鋭化（V2-v13）: 強さ（0=なし）と、ぼかしの大きさ [幅 1276 換算の画素]
         public bool Roi, RoiAuto = true;          // 探索枠を使う／枠の中でメニスカスを自動検出する（V2-v11）
         public double Rx = 40, Ry = 40, Rw = 20, Rh = 20;   // 探索枠 [画像の幅・高さに対する %]
@@ -103,7 +103,7 @@ namespace PullerView
                 string ab = Lx.T("画像調整…", "Image adjust…", "图像调整…") + (pc.DispAdj ? " ON" : " OFF"); int abw = (int)TW(g, ab, 9f) + 22; string rb0 = Lx.T("探索枠…", "Search frame…", "搜索框…") + (pc.Roi ? " ON" : " OFF"); int rbw0 = (int)TW(g, rb0, 9f) + 22;
                 Rectangle ar = new Rectangle(c3.Right - 16 - rbw0 - 8 - abw, y + 5, abw, 24);
                 Box(g, ar, Hover(ar) ? Color.FromArgb(0x5A, 0x5A, 0x66) : BTN, pc.DispAdj ? CY : (Color?)null, 7, 1); TxtC(g, ab, 9f, pc.DispAdj ? CY : WH, ar, false);
-                Add(ar, delegate { using (AdjustForm f = new AdjustForm(pi)) f.ShowDialog(FindForm()); Touch(); }, Lx.T("表示画像の明るさと凹凸の強調を、画像を見ながら調整します", "Adjust brightness and detail emphasis of the displayed image", "边看图像边调整显示图像的亮度和凹凸强调"));
+                Add(ar, delegate { using (AdjustForm f = new AdjustForm(pi)) f.ShowDialog(FindForm()); Touch(); }, Lx.T("画像の明るさと凹凸の強調を、画像を見ながら調整します（解析と表示の両方に効きます）", "Adjust brightness and detail emphasis of the image (affects both analysis and display)", "边看图像边调整图像的亮度和凹凸强调（同时影响解析和显示）"));
             }
             if (!pc.Decided) Txt(g, Lx.T("※ この工程の設定値は未定（仮の値）", "※ Values for this process are not fixed yet", "※ 该工程的设定值未定（暂定值）"), 7.5f, AMB, x, y + 76, false);
             Label(g, Lx.T("検出方式", "Method", "检出方式"), x, y + 92);

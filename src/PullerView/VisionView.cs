@@ -92,7 +92,7 @@ namespace PullerView
                 L("partner_ratio=" + p.PartnerRatio.ToString("0.##", CultureInfo.InvariantCulture) + "    ; top のとき、相手の山に必要な値＝閾値×この倍率");
                 L("sharpen=" + p.Sharp.ToString("0.##", CultureInfo.InvariantCulture) + "            ; 鮮鋭化の強さ（0=なし。1〜3 程度）。解析と表示の前に、細かい凹凸の明暗差を強める");
                 L("sharpen_sigma=" + p.SharpSigma.ToString("0.##", CultureInfo.InvariantCulture) + "    ; 鮮鋭化のぼかしの大きさ [幅 1276 に縮小したときの画素]");
-                L("disp_adjust=" + (p.DispAdj ? 1 : 0) + "        ; 1=この工程の表示画像を下の値で調整する／0=[Vision] display_gain・display_gamma を使う。解析には影響しない");
+                L("disp_adjust=" + (p.DispAdj ? 1 : 0) + "        ; 1=この工程の画像を下の値で調整する（解析と表示の両方に効く）／0=調整しない（表示は [Vision] display_gain・display_gamma）");
                 L("disp_black=" + p.DispBlack + "         ; 黒レベル 0〜254（この明るさ以下を黒にする）"); L("disp_white=" + p.DispWhite + "       ; 白レベル 1〜255（この明るさ以上を白にする）");
                 L("disp_gamma=" + p.DispGamma.ToString("0.##", CultureInfo.InvariantCulture) + "         ; ガンマ 0.2〜3（1 より大きいと暗く、小さいと明るく）"); L("disp_detail=" + p.DispDetail.ToString("0.##", CultureInfo.InvariantCulture) + "        ; 凹凸強調 0〜8（0=なし。周囲との明暗差を強める）");
                 L("search_auto=" + (p.RoiAuto ? 1 : 0) + "         ; 1=枠の中でメニスカスを自動検出し、その周辺を解析する／0=枠そのものを解析する");
@@ -338,13 +338,32 @@ namespace PullerView
         static Bitmap MakeDisp(byte[] px, int off, int w, int h, int stride, bool bottomUp, int bpp, out double scale) { return RenderDisp(px, off, w, h, stride, bottomUp, bpp, DispW, DispCfg, out scale); }
         static Bitmap MakeDisp(byte[] px, int off, int w, int h, int stride, bool bottomUp, int bpp, int dw, out double scale) { return RenderDisp(px, off, w, h, stride, bottomUp, bpp, dw, null, out scale); }
         [ThreadStatic] static VisionProcCfg DispCfg;   // ProcessImage が処理中の工程の設定（表示の調整）
-        /// <summary>表示用の明るさ変換表。pc の表示調整が ON なら 黒レベル・白レベル・ガンマ、そうでなければ [Vision] display_gain・display_gamma。</summary>
+        /// <summary>画像調整（黒レベル・白レベル・ガンマ）の明るさ変換表。</summary>
+        public static byte[] AdjLut(VisionProcCfg pc)
+        {
+            byte[] lut = new byte[256]; double b = pc.DispBlack, wv = Math.Max(b + 1, pc.DispWhite);
+            for (int i = 0; i < 256; i++) lut[i] = (byte)Math.Round(255 * Math.Pow(Math.Max(0.0, Math.Min(1.0, (i - b) / (wv - b))), pc.DispGamma));
+            return lut;
+        }
+        /// <summary>表示用の明るさ変換表。pc の画像調整が ON なら変換なし（V2-v24: 調整は Adjust で解析の前に済ませてある）、そうでなければ [Vision] display_gain・display_gamma。</summary>
         public static byte[] DispLut(VisionProcCfg pc)
         {
             byte[] lut = new byte[256];
-            if (pc != null && pc.DispAdj) { double b = pc.DispBlack, wv = Math.Max(b + 1, pc.DispWhite); for (int i = 0; i < 256; i++) lut[i] = (byte)Math.Round(255 * Math.Pow(Math.Max(0.0, Math.Min(1.0, (i - b) / (wv - b))), pc.DispGamma)); }
+            if (pc != null && pc.DispAdj) for (int i = 0; i < 256; i++) lut[i] = (byte)i;
             else for (int i = 0; i < 256; i++) lut[i] = (byte)Math.Round(255 * Math.Pow(Math.Min(1.0, i / 255.0 * VisionIni.Gain), VisionIni.Gamma));
             return lut;
+        }
+        public const long AdjDetailMaxPx = 4000000;   // 凹凸強調を掛ける範囲の上限 [画素]（探索枠なしの原画など、これより大きい範囲には掛けない）
+        /// <summary>画像調整（V2-v24）: 凹凸強調 → 黒レベル・白レベル・ガンマを画素列に掛ける。解析と表示の両方がこの結果を使う。上から下・隙間なしの画素列で返す。</summary>
+        public static byte[] Adjust(byte[] px, int off, int w, int h, int stride, bool bottomUp, int bpp, VisionProcCfg pc)
+        {
+            int rs = w * bpp; byte[] o = new byte[rs * h];
+            for (int y = 0; y < h; y++) Buffer.BlockCopy(px, off + (bottomUp ? h - 1 - y : y) * stride, o, y * rs, rs);
+            if (pc.DispDetail > 0 && (long)w * h <= AdjDetailMaxPx) Detail(o, w, h, rs, bpp, Math.Max(2, w / 60), pc.DispDetail);
+            byte[] lut = AdjLut(pc);
+            if (bpp == 3) for (int i = 0; i < o.Length; i++) o[i] = lut[o[i]];
+            else for (int i = 0; i < o.Length; i += bpp) { o[i] = lut[o[i]]; o[i + 1] = lut[o[i + 1]]; o[i + 2] = lut[o[i + 2]]; }
+            return o;
         }
         /// <summary>表示用の縮小画像を作る（V2-v23）。縮小は出力 1 画素あたり最大 2×2 点の平均（元画像の全画素は読まない）。pc=null または表示調整 OFF のときは従来の明るさ補正。</summary>
         public static Bitmap RenderDisp(byte[] px, int off, int w, int h, int stride, bool bottomUp, int bpp, int dw, VisionProcCfg pc, out double scale)
@@ -363,24 +382,23 @@ namespace PullerView
                     o[d] = (byte)((px[a] + px[b] + px[c] + px[e] + 2) >> 2); o[d + 1] = (byte)((px[a + 1] + px[b + 1] + px[c + 1] + px[e + 1] + 2) >> 2); o[d + 2] = (byte)((px[a + 2] + px[b + 2] + px[c + 2] + px[e + 2] + 2) >> 2);
                 }
             }
-            if (pc != null && pc.DispAdj && pc.DispDetail > 0) Detail(o, dw, dh, ds, Math.Max(2, dw / 60), pc.DispDetail);
             for (int y = 0; y < dh; y++) { int d = y * ds; for (int x = 0; x < dw * 3; x++) o[d + x] = lut[o[d + x]]; }
             Bitmap bm = new Bitmap(dw, dh, PixelFormat.Format24bppRgb); BitmapData bd = bm.LockBits(new Rectangle(0, 0, dw, dh), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
             try { for (int y = 0; y < dh; y++) Marshal.Copy(o, y * ds, new IntPtr(bd.Scan0.ToInt64() + (long)y * bd.Stride), dw * 3); } finally { bm.UnlockBits(bd); }
             return bm;
         }
         /// <summary>凹凸強調: 出力 = 元 + k ×（元 − 周囲の平均）。周囲の平均は半径 r の箱形（横→縦の移動平均）。縮小後の画像に掛けるので軽い。</summary>
-        static void Detail(byte[] o, int w, int h, int ds, int r, double k)
+        static void Detail(byte[] o, int w, int h, int ds, int bpp, int r, double k)
         {
             int[] src = new int[w * h], tmp = new int[w * h]; int kk = (int)Math.Round(k * 256);
             for (int c = 0; c < 3; c++)
             {
-                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) src[y * w + x] = o[y * ds + x * 3 + c];
+                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) src[y * w + x] = o[y * ds + x * bpp + c];
                 for (int y = 0; y < h; y++) { int row = y * w, sum = 0, n = 0; for (int x = 0; x <= Math.Min(r, w - 1); x++) { sum += src[row + x]; n++; } for (int x = 0; x < w; x++) { tmp[row + x] = sum / n; int add = x + r + 1, sub = x - r; if (add < w) { sum += src[row + add]; n++; } if (sub >= 0) { sum -= src[row + sub]; n--; } } }
                 for (int x = 0; x < w; x++)
                 {
                     int sum = 0, n = 0; for (int y = 0; y <= Math.Min(r, h - 1); y++) { sum += tmp[y * w + x]; n++; }
-                    for (int y = 0; y < h; y++) { int v0 = src[y * w + x], v = v0 + (((v0 - sum / n) * kk) >> 8); o[y * ds + x * 3 + c] = (byte)(v < 0 ? 0 : v > 255 ? 255 : v); int add = y + r + 1, sub = y - r; if (add < h) { sum += tmp[add * w + x]; n++; } if (sub >= 0) { sum -= tmp[sub * w + x]; n--; } }
+                    for (int y = 0; y < h; y++) { int v0 = src[y * w + x], v = v0 + (((v0 - sum / n) * kk) >> 8); o[y * ds + x * bpp + c] = (byte)(v < 0 ? 0 : v > 255 ? 255 : v); int add = y + r + 1, sub = y - r; if (add < h) { sum += tmp[add * w + x]; n++; } if (sub >= 0) { sum -= tmp[sub * w + x]; n--; } }
                 }
             }
         }
@@ -447,6 +465,11 @@ namespace PullerView
             {
                 try { double kk = Math.Max(1.0, fw / (double)VisionLocate.RefW); px = VisionLocate.Sharpen(px, off, w, h, stride, bu, bpp, VisionCfg.P[proc].SharpSigma * kk, VisionCfg.P[proc].Sharp); off = 0; stride = w * bpp; bu = false; f.Sharpened = true; }
                 catch (Exception ex) { M.Log("VisionView: 鮮鋭化で例外 — " + ex.Message); }
+            }
+            if (proc >= 0 && VisionCfg.P[proc].DispAdj)   // 画像調整（V2-v24）: 解析の前に掛ける。解析と表示が同じ画像を使う
+            {
+                try { px = Adjust(px, off, w, h, stride, bu, bpp, VisionCfg.P[proc]); off = 0; stride = w * bpp; bu = false; }
+                catch (Exception ex) { M.Log("VisionView: 画像調整で例外 — " + ex.Message); }
             }
             if (proc >= 0) { int ow, oh; double sc; byte[] red = VisionAnalyzer.Red(px, off, w, h, stride, bu, bpp, out ow, out oh, out sc); f.R = VisionAnalyzer.Analyze(red, ow, oh, sc, Param(VisionCfg.P[proc])); LastMs = f.R.Ms; }
             Bitmap disp = null; double dsc = 1; pT = pw.Elapsed.TotalMilliseconds; if (makeDisp) { try { DispCfg = proc >= 0 ? VisionCfg.P[proc] : null; disp = MakeDisp(px, off, w, h, stride, bu, bpp, out dsc); if (full == null && FullWanted > 0) { double fs; full = MakeDisp(px, off, w, h, stride, bu, bpp, FullW, out fs); } } catch (Exception ex) { M.Log("VisionView: 表示用画像の作成に失敗 — " + ex.Message); } }
