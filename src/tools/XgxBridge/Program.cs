@@ -38,7 +38,7 @@ namespace PullerView.XgxBridge
         /// <summary>V2-v4: Vapi.Net.dll と、それが必要とする DLL を読み込めるかだけを調べて終了する。</summary>
         public bool Check;
         /// <summary>V2-v19: 画像採取間隔（ミリ秒）。0＝連続。1 以上＝画像を 1 枚受け取ったら画像ロギングを止め、この間隔で再開する（XG-X からの転送そのものを減らす）。</summary>
-        public int SampleMs;
+        public int SampleMs; public int FailGraceMs = 30000;   // V2-v22: 画像出力ユニットの FAIL 通知後、成功した画像が届かないまま待つ上限（0＝FAIL で即終了。V2-v21 以前の動作）
 
         public static Options Parse(string[] args, out string error)
         {
@@ -53,6 +53,7 @@ namespace PullerView.XgxBridge
                     case "--ip": if (value == null) { error = "--ip の値がありません"; return null; } o.Ip = value; i++; break;
                     case "--root": if (value == null) { error = "--root の値がありません"; return null; } o.Root = value; i++; break;
                     case "--vapi-dir": if (value == null) { error = "--vapi-dir の値がありません"; return null; } o.VapiDir = value; i++; break;
+                    case "--fail-grace-ms": if (!Int(value, 0, 600000, out o.FailGraceMs)) { error = "--fail-grace-ms は 0〜600000（ミリ秒）で指定してください"; return null; } i++; break;
                     case "--sample-ms": if (!Int(value, 0, 60000, out o.SampleMs)) { error = "--sample-ms は 0〜60000（ミリ秒）で指定してください"; return null; } i++; break;
                     case "--sample-sec": if (!Int(value, 0, 3600, out o.SampleMs)) { error = "--sample-sec は 0〜3600（秒）で指定してください"; return null; } o.SampleMs *= 1000; i++; break;   // V2-v18 との互換
                     case "--find-timeout": if (!Int(value, 1000, 60000, out o.FindTimeoutMs)) { error = "--find-timeout は 1000〜60000（ミリ秒）で指定してください"; return null; } i++; break;
@@ -400,7 +401,7 @@ namespace PullerView.XgxBridge
         static readonly ManualResetEvent StopSignal = new ManualResetEvent(false), FindSignal = new ManualResetEvent(false), StopLogSignal = new ManualResetEvent(false), DataSignal = new ManualResetEvent(false);
         const int SampleSettleMs = 300; static int expectedStops;   // V2-v18: 間引きのためにこちらから要求した stopLog の完了通知の残り数
         static readonly List<int> UnitNos = new List<int>(); static readonly Dictionary<int, string> LastPath = new Dictionary<int, string>();
-        static int systemId = -1, exitCode, callbackLogged; static string root = ""; static volatile bool stopping, stopSet; static volatile string findStatus = "UNDEFINED", step = "(開始前)";
+        static int systemId = -1, exitCode, callbackLogged, failGraceMs = 30000, resumes, okCount; static long failSinceTicks; static readonly ManualResetEvent FailSignal = new ManualResetEvent(false); static readonly Dictionary<int, int> FailCount = new Dictionary<int, int>(); static string root = ""; static volatile bool stopping, stopSet; static volatile string findStatus = "UNDEFINED", step = "(開始前)";
         static Vapi vapi; static object imageSvc;
         // デリゲートは Vapi 側に登録している間、GC に回収されないよう保持する
         static Delegate cbImage, cbFind, cbRdt, cbResult, cbHistory, cbFile;
@@ -491,11 +492,26 @@ namespace PullerView.XgxBridge
                         // V2-v18: 画像採取間隔（--sample-ms）。画像を 1 枚受け取ったら stopLog で転送を止め、間隔が過ぎたら startLog で再開する
                         bool sampled = o.SampleMs > 0, logOn = true; int cycles = 0; DateTime cycleAt = DateTime.UtcNow;
                         if (sampled) Out.Log("INFO", "画像採取間隔 " + o.SampleMs + " ms: 1 枚受信するごとに画像ロギングを一時停止します");
+                        failGraceMs = o.FailGraceMs;
                         while (!StopSignal.WaitOne(0))
                         {
-                            if (!sampled) { if (!StopSignal.WaitOne(5000) && !(bool)Vapi.Call(services, "isSessionAvailable", systemId)) RequestStop(31, "XG-X とのセッションが切断されました"); continue; }
-                            int w = WaitHandle.WaitAny(new WaitHandle[] { StopSignal, DataSignal }, 5000);
-                            if (w == 0) break;
+                            // V2-v22: 画像出力ユニットの FAIL 通知。Vapi.Net.dll は FAIL を通知すると画像ロギングを内部で止める（直後の stopLog が INVALID_OPERATION になる）。
+                            // プロセスを終了して接続し直す代わりに、同じセッションのまま startLog で再開する。成功した画像が --fail-grace-ms の間 1 枚も届かなければ終了コード 32 で終了する。
+                            if (FailSignal.WaitOne(0))
+                            {
+                                long since = Interlocked.Read(ref failSinceTicks); double waited = since == 0 ? 0 : (DateTime.UtcNow.Ticks - since) / 10000.0;
+                                if (since != 0 && waited >= failGraceMs) { RequestStop(32, FailSummary() + "。受信できた画像が " + (failGraceMs / 1000) + " 秒間ありません。XG-X の検査設定で、このユニットの画像出力（画像形式・画像サイズ）を確認してください"); break; }
+                                FailSignal.Reset(); bool sayR = resumes++ < 5 || resumes % 100 == 0;
+                                if (logOn) { step = "stopLog（FAIL 後）"; st = Vapi.Call(svc, "stopLog", systemId); if (Vapi.St(st) == "SUCCESS") { StopLogSignal.Reset(); Interlocked.Exchange(ref expectedStops, 1); StopLogSignal.WaitOne(StopLogWaitMs); } }
+                                if (StopSignal.WaitOne(FailResumeDelayMs)) break;
+                                DataSignal.Reset(); step = "startLog（FAIL 後の再開）"; st = Vapi.Call(svc, "startLog", systemId, root, true);
+                                if (sayR) Out.Log("INFO", "画像ロギングを再開しました（startLog=" + Vapi.St(st) + "、再開 " + resumes + " 回目、受信済み " + okCount + " 枚）: " + FailSummary());
+                                if (Vapi.St(st) != "SUCCESS") { RequestStop(32, FailSummary() + "。画像ロギングを再開できません（startLog=" + Vapi.St(st) + "）"); break; }
+                                logOn = true; cycleAt = DateTime.UtcNow; continue;
+                            }
+                            if (!sampled) { if (WaitHandle.WaitAny(new WaitHandle[] { StopSignal, FailSignal }, 5000) == WaitHandle.WaitTimeout && !(bool)Vapi.Call(services, "isSessionAvailable", systemId)) RequestStop(31, "XG-X とのセッションが切断されました"); continue; }
+                            int w = WaitHandle.WaitAny(new WaitHandle[] { StopSignal, DataSignal, FailSignal }, 5000);
+                            if (w == 0) break; if (w == 2) continue;
                             if (w != 1) { if (!(bool)Vapi.Call(services, "isSessionAvailable", systemId)) RequestStop(31, "XG-X とのセッションが切断されました"); continue; }
                             if (StopSignal.WaitOne(Math.Min(SampleSettleMs, o.SampleMs / 4))) break;   // ファイルの書込みが終わるのを少し待つ
                             bool say = cycles++ < 3; StopLogSignal.Reset(); Interlocked.Exchange(ref expectedStops, 1);
@@ -596,7 +612,17 @@ namespace PullerView.XgxBridge
                 if (Interlocked.Increment(ref callbackLogged) <= 20) Out.Log("DEBUG", "callback event=" + ev + " status=" + st + " param=" + param + " systemId=" + id);
                 if (id < 0 || id != systemId) return;
                 if (ev == "CALLBACK_HEADER") { if (st == "SUCCESS") ReportHeader(); }
-                else if (ev == "CALLBACK_DATA") { if (st == "SUCCESS") { ReportSavedFiles(param); DataSignal.Set(); } }
+                else if (ev == "CALLBACK_DATA")
+                {
+                    if (st == "SUCCESS") { Interlocked.Exchange(ref failSinceTicks, 0); Interlocked.Increment(ref okCount); ReportSavedFiles(param); DataSignal.Set(); }
+                    else if (st == "FAIL" && failGraceMs > 0 && !stopping)
+                    {   // V2-v22: 1 つの画像出力ユニットの受信失敗。終了せず、メインループで画像ロギングを再開する（param＝失敗したユニット番号）
+                        int n; lock (Sync) { FailCount.TryGetValue(param, out n); FailCount[param] = ++n; }
+                        Interlocked.CompareExchange(ref failSinceTicks, DateTime.UtcNow.Ticks, 0);
+                        if (n <= 3 || n % 100 == 0) Out.Log("WARN", "画像出力ユニット " + UnitLabel(param) + " の画像を受信できません（status=FAIL、" + n + " 回目）。画像ロギングを再開します。");
+                        FailSignal.Set(); return;
+                    }
+                }
                 else if (ev == "CALLBACK_STOP_LOG")
                 {
                     StopLogSignal.Set(); if (stopping) return; if (Interlocked.Decrement(ref expectedStops) >= 0) return; Interlocked.Exchange(ref expectedStops, 0);   // こちらから要求した停止の完了通知
@@ -609,6 +635,14 @@ namespace PullerView.XgxBridge
             }
             catch (Exception ex) { Out.Log("ERROR", "callback: " + ex); }
         }
+        const int FailResumeDelayMs = 200;
+        static readonly Dictionary<int, string> UnitNames = new Dictionary<int, string>();
+        static string UnitLabel(int no) { string nm; lock (Sync) return no < 0 ? "(番号不明)" : UnitNames.TryGetValue(no, out nm) ? no + ":" + nm : no.ToString(); }
+        static string FailSummary()
+        {
+            List<string> l = new List<string>(); lock (Sync) foreach (KeyValuePair<int, int> k in FailCount) { string nm; l.Add((k.Key < 0 ? "(番号不明)" : UnitNames.TryGetValue(k.Key, out nm) ? k.Key + ":" + nm : k.Key.ToString()) + " " + k.Value + " 回"); }
+            return "画像出力ユニットの受信失敗（FAIL）: " + string.Join(" / ", l.ToArray());
+        }
         /// <summary>検査設定と画像出力ユニットの一覧を取得して通知する。</summary>
         static void ReportHeader()
         {
@@ -618,7 +652,7 @@ namespace PullerView.XgxBridge
             lock (Sync)
             {
                 UnitNos.Clear(); LastPath.Clear();   // 検査設定が切り替わると保存先も変わるため、通知し直す
-                for (int i = 0; i < n; i++) { object u = Vapi.Call(arr, "get_Item", i); int no = Vapi.GetInt(u, "unitNo"); UnitNos.Add(no); units.Add(no + ":" + Vapi.GetStr(u, "unitName")); }
+                for (int i = 0; i < n; i++) { object u = Vapi.Call(arr, "get_Item", i); int no = Vapi.GetInt(u, "unitNo"); string unm = Vapi.GetStr(u, "unitName"); UnitNos.Add(no); UnitNames[no] = unm; units.Add(no + ":" + unm); }
             }
             object sid = Vapi.Get(header, "settingId");
             Out.Header("setting=" + Vapi.GetStr(sid, "deviceId") + "," + Vapi.GetInt(sid, "settingNumber") + "," + Vapi.GetStr(header, "settingName") + "\tunits=" + (units.Count == 0 ? "(画像出力ユニットなし)" : string.Join(";", units.ToArray())));

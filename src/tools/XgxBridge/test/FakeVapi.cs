@@ -110,6 +110,7 @@ namespace Keyence.Ve.Interop
         }
         public VapiStatus stopLog(int systemId)
         {
+            if (!logging) return VapiStatus.Of(VapiStatus.Status.INVALID_OPERATION);   // 実物と同じ: ロギング中でなければ INVALID_OPERATION（STOP_LOG 通知なし）
             logging = false; if (th != null) th.Join(3000);
             ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(100); VapiCommImageLoggingServiceCallbackFuncDelegate c = cb; if (c != null) { if (Fake.Async) c.BeginInvoke(sid, CallbackEventType.CALLBACK_STOP_LOG, VapiStatus.Ok, 0, null, null); else c(sid, CallbackEventType.CALLBACK_STOP_LOG, VapiStatus.Ok, 0); } });
             return VapiStatus.Ok;
@@ -122,6 +123,7 @@ namespace Keyence.Ve.Interop
             string[] fs = src != "" && Directory.Exists(src) ? Directory.GetFiles(src, "*.bmp") : new string[0]; Array.Sort(fs, StringComparer.OrdinalIgnoreCase);
             VapiCommImageLoggingServiceCallbackFuncDelegate c = cb; if (c != null) { if (Fake.Async) c.BeginInvoke(sid, CallbackEventType.CALLBACK_HEADER, VapiStatus.Ok, 0, null, null); else c(sid, CallbackEventType.CALLBACK_HEADER, VapiStatus.Ok, 0); }
             int n = 0;
+            if (Fake.Env("FAKEVAPI_FAIL_ONLY", "") == "1") { Thread.Sleep(500); logging = false; c = cb; if (c != null) c.BeginInvoke(sid, CallbackEventType.CALLBACK_DATA, VapiStatus.Of(VapiStatus.Status.FAIL), 52, null, null); return; }
             while (logging && (count == 0 || n < count))
             {
                 byte[] data = fs.Length > 0 ? File.ReadAllBytes(fs[n % fs.Length]) : MakeBmp(n);
@@ -129,6 +131,9 @@ namespace Keyence.Ve.Interop
                 // 書込み途中の状態を作る: 前半を書いて少し待ち、後半を書いて閉じる
                 using (FileStream f = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read)) { int half = data.Length / 2; f.Write(data, 0, half); f.Flush(); Thread.Sleep(Math.Min(300, ms / 2)); f.Write(data, half, data.Length - half); }
                 last = path; n++; c = cb; if (c != null) { if (Fake.Async) c.BeginInvoke(sid, CallbackEventType.CALLBACK_DATA, VapiStatus.Ok, 51, null, null); else c(sid, CallbackEventType.CALLBACK_DATA, VapiStatus.Ok, 51); }
+                // V2-v22 試験: FAKEVAPI_FAIL_EVERY=k … k 枚ごとにユニット 52 の FAIL を通知して画像ロギングを止める（実機の Vapi.Net.dll 1.0.0.20 と同じく STOP_LOG は通知しない）。FAKEVAPI_FAIL_ONLY=1 … 画像を 1 枚も出さずに FAIL だけ通知する
+                int failEvery = int.Parse(Fake.Env("FAKEVAPI_FAIL_EVERY", "0"));
+                if (failEvery > 0 && n % failEvery == 0) { Thread.Sleep(200); logging = false; c = cb; if (c != null) { if (Fake.Async) c.BeginInvoke(sid, CallbackEventType.CALLBACK_DATA, VapiStatus.Of(VapiStatus.Status.FAIL), 52, null, null); else c(sid, CallbackEventType.CALLBACK_DATA, VapiStatus.Of(VapiStatus.Status.FAIL), 52); } return; }
                 if (crashAfter > 0 && n >= crashAfter) throw new InvalidOperationException("fake crash inside Vapi (test)");
                 if (stopAfter > 0 && n >= stopAfter) { logging = false; if (c != null) { if (Fake.Async) c.BeginInvoke(sid, CallbackEventType.CALLBACK_STOP_LOG, VapiStatus.Of(VapiStatus.Status.FAIL), 0, null, null); else c(sid, CallbackEventType.CALLBACK_STOP_LOG, VapiStatus.Of(VapiStatus.Status.FAIL), 0); } return; }
                 for (int w = 0; w < ms && logging; w += 50) Thread.Sleep(50);

@@ -284,7 +284,7 @@ namespace Ferrotec.CvImageSaver40
             lock (r) return r.ToArray();
         }
         /// <summary>再起動までの待ち時間。設定の誤りは待っても直らないため、ログが同じエラーで埋まらないよう 30 秒以上空ける。</summary>
-        public static int RetryDelaySeconds(int code, XgxSettings s) { int n = Math.Max(1, s.ReconnectSec); return IsConfigurationError(code) ? Math.Max(30, n) : n; }
+        public static int RetryDelaySeconds(int code, XgxSettings s) { int n = Math.Max(1, s.ReconnectSec); return IsConfigurationError(code) || code == 32 ? Math.Max(30, n) : n; }   // V2-v22: 32＝受信できる画像が無いまま猶予時間を過ぎた（XG-X 側の設定が原因）。短い間隔で接続し直さない
 
         void Run()
         {
