@@ -285,19 +285,19 @@ namespace PullerView
             VisionIni.Load(); VV.LogTest = true; { string re = Environment.GetEnvironmentVariable("PV_RELOCATE"); VisionAnalyzer.RelocateEvery = re != null ? int.Parse(re) : 1; }   /* 検証用の画像は撮影間隔が長いので、既定では毎回粗探索と比べる */  VisionCfg.Enable = true; VisionCfg.ProcSource = 1; VisionCfg.Proc = Math.Max(0, Array.IndexOf(VV.ProcNames, args[2].ToUpperInvariant())); VisionCfg.DelaySec = args.Length >= 4 ? int.Parse(args[3]) : 0;
             string lg = Environment.GetEnvironmentVariable("PVMOCK_LANG"); if (lg != null) M.S.Lang = int.Parse(lg);
             List<string> fs = new List<string>(); foreach (string f in System.IO.Directory.GetFiles(args[1])) if (Ferrotec.CvImageSaver40.ImgFmt.IsImage(f)) fs.Add(f); fs.Sort(StringComparer.OrdinalIgnoreCase);
-            int det = 0, ng = 0, skip = 0; double ms = 0; System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
+            int det = 0, ng = 0, skip = 0, uns = 0; double ms = 0; System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;
             foreach (string f in fs)
             {
                 string n = System.IO.Path.GetFileName(f); DateTime t = VV.TimeFromName(n, DateTime.Now);
                 VFrame fr = VV.ProcessImage(System.IO.File.ReadAllBytes(f), n, t, false); if (fr == null) { Console.WriteLine(n + "\tERR"); continue; }
                 System.Text.StringBuilder sb = new System.Text.StringBuilder(); if (fr.R != null) foreach (VSeam s in fr.R.Seams) sb.Append(s.Deg.ToString("0.0", ci) + ":" + s.D.ToString("0.00", ci) + " ");
-                if (fr.St == 'D') det++; else if (fr.St == 'N') ng++; else skip++; ms += fr.R != null ? fr.R.Ms : 0;
+                if (fr.St == 'U') uns++; if (fr.St == 'D') det++; else if (fr.St == 'N') ng++; else skip++; ms += fr.R != null ? fr.R.Ms : 0;
                 Console.WriteLine(n + "\t" + (fr.R != null && fr.R.Valid ? "valid" : "invalid") + "\t" + (fr.R != null && fr.R.Detected ? "DET" : "-") + "\t" + fr.St + "\t" + (double.IsNaN(VV.Conf) ? "" : VV.Conf.ToString("0", ci)) + "\t" + VV.Cnt + "\t" + VV.Judge + "\t" + (fr.R != null ? fr.R.Cx.ToString("0.0", ci) + "," + fr.R.Cy.ToString("0.0", ci) + "," + fr.R.A.ToString("0.0", ci) + "," + fr.R.B.ToString("0.0", ci) : "") + "\t" + sb.ToString().Trim() + "\t" + (fr.R != null ? fr.R.Ms.ToString("0", ci) : ""));
                 { VisionLogRow lr = VV.LogRow(DateTime.Now); Console.WriteLine("#spc\t" + n + "\t" + SpcText(lr, ci)); }   // V2-v17: SPC 判定ログへ出る晶線解析の値（確認用）
             }
             VV.FlushEvents();
             { VisionLogRow lr = VV.LogRow(DateTime.Now.AddSeconds(VV.StaleSec + 1)); Console.WriteLine("#spc\t(画像が " + VV.StaleSec + " 秒を超えて届かないとき)\t" + SpcText(lr, ci)); }
-            Console.WriteLine("# images " + fs.Count + " DET " + det + " NG " + ng + " SKIP " + skip + " avg_ms " + (fs.Count > 0 ? (ms / fs.Count).ToString("0", ci) : "-") + " judge " + VV.Judge);
+            Console.WriteLine("# images " + fs.Count + " DET " + det + " NG " + ng + " SKIP " + skip + " (UNSTABLE " + uns + ") " + " avg_ms " + (fs.Count > 0 ? (ms / fs.Count).ToString("0", ci) : "-") + " judge " + VV.Judge);
             lock (EventLog.Items) foreach (PvEvent e in EventLog.Items) Console.WriteLine("# event " + e.Text);
         }
         static string SpcText(VisionLogRow v, System.Globalization.CultureInfo ci)

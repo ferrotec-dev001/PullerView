@@ -9,7 +9,7 @@ namespace PullerView
     public class VisionProcCfg
     {
         public string Name; public int Contour;   // 0=brightness 1=edge 2=ridge 3=bump（外縁の凸部の高さ。V2-v26）
-        public bool Band = true, ExclAuto, Dip = true;   /* Dip（V2-v27）: bump で内向きのへこみも晶線として検出する */ public double Snr = 0, Ex1a, Ex1b, Ex2a, Ex2b;   // V2-v26: Band=帯解析（原画の解像度でリングの帯だけ解析）／ExclAuto=固定角の自動除外／Snr=ノイズ比の条件（0=無効）／Ex=除外する固定角（開始=終了なら無し）
+        public int PeakMax, PeakStable = 2;   /* V2-v28: 閾値を超える山が PeakMax 本を超える画像は判定対象外（0=無効）。その後 PeakStable 枚続けて PeakMax 本以下になってから数える */ public bool Band = true, ExclAuto, Dip = true;   /* Dip（V2-v27）: bump で内向きのへこみも晶線として検出する */ public double Snr = 0, Ex1a, Ex1b, Ex2a, Ex2b;   // V2-v26: Band=帯解析（原画の解像度でリングの帯だけ解析）／ExclAuto=固定角の自動除外／Snr=ノイズ比の条件（0=無効）／Ex=除外する固定角（開始=終了なら無し）
         public int Judge;                         // 0=single 1=pair
         public double Thr, ThrStrong, R1a, R1b, R2a, R2b; public bool Range2;
         public int Hidden;                        // 0=off 1=hold 2=predict
@@ -28,7 +28,7 @@ namespace PullerView
             Mk("NECK", 0, 0, 2.5, 2.5, 20, 175, 0, 0, false, 0, true), Mk("CROWN", 3, 1, 1.0, 1.0, -10, 190, 0, 0, false, 0, true), Mk("SHOULDER", 2, 0, 0.2, 0.2, 18, 62, 122, 160, true, 1, false),
             Mk("BODY", 2, 0, 0.2, 0.2, 18, 62, 122, 160, true, 1, true), Mk("TAIL", 2, 0, 0.2, 0.2, 18, 62, 122, 160, true, 1, false) };
         static VisionProcCfg Mk(string n, int c, int j, double t, double ts, double a, double b, double a2, double b2, bool r2, int h, bool dec)
-        { VisionProcCfg p = new VisionProcCfg(); p.Name = n; p.Contour = c; p.Judge = j; p.Thr = t; p.ThrStrong = ts; p.R1a = a; p.R1b = b; p.R2a = a2; p.R2b = b2; p.Range2 = r2; p.Hidden = h; p.Decided = dec; p.ExclAuto = c == 2; return p; }
+        { VisionProcCfg p = new VisionProcCfg(); p.Name = n; p.Contour = c; p.Judge = j; p.Thr = t; p.ThrStrong = ts; p.R1a = a; p.R1b = b; p.R2a = a2; p.R2b = b2; p.Range2 = r2; p.Hidden = h; p.Decided = dec; p.ExclAuto = c == 2; p.PeakMax = c == 3 ? 5 : 0; return p; }
     }
 
     /// <summary>設定タブ「晶線解析設定」: 全体設定、真偽度・判定、工程ごとの検出設定。</summary>
