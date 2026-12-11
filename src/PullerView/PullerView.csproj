@@ -75,6 +75,7 @@
     <Compile Include="VisionSettings.cs" />
     <Compile Include="CameraSettings.cs" />
     <Compile Include="VisionAnalyzer.cs" />
+    <Compile Include="VisionBand.cs" />
     <Compile Include="VisionView.cs" />
     <Compile Include="VisionSnap.cs" />
     <Compile Include="VisionLocate.cs" />

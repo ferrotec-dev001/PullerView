@@ -282,7 +282,7 @@ namespace PullerView
         // ===== V2 検証: 画像フォルダを順に解析・判定し、1 枚 1 行で標準出力へ（画面なし）。PullerView.exe --vision-test <フォルダ> <工程> [delay秒]
         static void VisionTest(string[] args)
         {
-            VisionIni.Load(); VV.LogTest = true; VisionCfg.Enable = true; VisionCfg.ProcSource = 1; VisionCfg.Proc = Math.Max(0, Array.IndexOf(VV.ProcNames, args[2].ToUpperInvariant())); VisionCfg.DelaySec = args.Length >= 4 ? int.Parse(args[3]) : 0;
+            VisionIni.Load(); VV.LogTest = true; { string re = Environment.GetEnvironmentVariable("PV_RELOCATE"); VisionAnalyzer.RelocateEvery = re != null ? int.Parse(re) : 1; }   /* 検証用の画像は撮影間隔が長いので、既定では毎回粗探索と比べる */  VisionCfg.Enable = true; VisionCfg.ProcSource = 1; VisionCfg.Proc = Math.Max(0, Array.IndexOf(VV.ProcNames, args[2].ToUpperInvariant())); VisionCfg.DelaySec = args.Length >= 4 ? int.Parse(args[3]) : 0;
             string lg = Environment.GetEnvironmentVariable("PVMOCK_LANG"); if (lg != null) M.S.Lang = int.Parse(lg);
             List<string> fs = new List<string>(); foreach (string f in System.IO.Directory.GetFiles(args[1])) if (Ferrotec.CvImageSaver40.ImgFmt.IsImage(f)) fs.Add(f); fs.Sort(StringComparer.OrdinalIgnoreCase);
             int det = 0, ng = 0, skip = 0; double ms = 0; System.Globalization.CultureInfo ci = System.Globalization.CultureInfo.InvariantCulture;

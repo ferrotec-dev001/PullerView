@@ -86,7 +86,7 @@ namespace PullerView
                     string tmp = path + ".tmp"; File.WriteAllBytes(tmp, f.Raw); File.Move(tmp, path);
                     if (ng) f.SavedNg = true; else f.SavedOk = true;
                     string thr = "", thrS = "", range = "", contour = "", jmode = "";
-                    if (f.Proc >= 0) { VisionProcCfg p = VisionCfg.P[f.Proc]; thr = N(p.Thr); thrS = p.Judge == 1 ? N(p.ThrStrong) : ""; range = N(p.R1a) + ":" + N(p.R1b) + (p.Range2 ? " " + N(p.R2a) + ":" + N(p.R2b) : ""); contour = p.Contour == 0 ? "brightness" : p.Contour == 1 ? "edge" : "ridge"; jmode = p.Judge == 1 ? "pair" : "single"; }
+                    if (f.Proc >= 0) { VisionProcCfg p = VisionCfg.P[f.Proc]; thr = N(p.Thr); thrS = p.Judge == 1 ? N(p.ThrStrong) : ""; range = N(p.R1a) + ":" + N(p.R1b) + (p.Range2 ? " " + N(p.R2a) + ":" + N(p.R2b) : ""); contour = p.Contour == 0 ? "brightness" : p.Contour == 1 ? "edge" : p.Contour == 3 ? "bump" : "ridge"; jmode = p.Judge == 1 ? "pair" : "single"; }
                     string sd = "", sv = ""; bool det = false;
                     if (f.R != null) { det = f.R.Detected; foreach (VSeam s in f.R.Seams) { sd += (sd == "" ? "" : " ") + N(s.Deg); sv += (sv == "" ? "" : " ") + N(s.D); } }
                     string csv = Path.Combine(dir, CsvName); bool isNew = !File.Exists(csv);

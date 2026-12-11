@@ -23,11 +23,12 @@ namespace PullerView
         public static bool Pane = true; public static double Gain = 3.4, Gamma = 0.55, PairTol = 10, Aspect = 0.93; public static string Loaded = "";
         // V2-v25 CPU 負荷の制限: 解析に使うコア数／画像処理の CPU 使用率の上限 [%]（PC 全体＝全コア合計に対する割合。0=制限なし）／画像処理の優先度を下げる
         public static int CpuCores = 1, CpuLimit = 20; public static bool CpuLowPri = true;
+        public static int ExFrames = 40, ExPct = 30; public static double ExTol = 3;   // V2-v26 固定角の自動除外: 直近 ExFrames 枚のうち ExPct% 以上で ±ExTol°以内に出る山を除外
         public static int CoresUsed { get { return Math.Max(1, Math.Min(CpuCores, Environment.ProcessorCount)); } }
         /// <summary>1 枚の処理に busyMs かかったとき、上限を守るために次の画像まで休む時間 [ms]。処理中は CoresUsed 個のコアを使い切ったとみなす（多めの見積り）。</summary>
         public static int ThrottleMs(double busyMs) { if (CpuLimit <= 0 || CpuLimit >= 100) return 0; double w = busyMs * CoresUsed * 100.0 / (CpuLimit * (double)Environment.ProcessorCount) - busyMs; return w < 1 ? 0 : (int)Math.Min(10000, w); }
         public static bool[] ProcOn = { true, true, true, true, false };   // NECK CROWN SHOULDER BODY TAIL（TAIL は検出方式が未定のため既定 OFF）
-        static readonly string[] SrcN = { "camera", "file", "sim" }, PsN = { "auto", "manual", "filename" }, OrN = { "100", "111", "110" }, CtN = { "brightness", "edge", "ridge" }, HdN = { "off", "hold", "predict" }, MdN = { "cv", "xgx" }, XmN = { "bridge", "folder" };
+        static readonly string[] SrcN = { "camera", "file", "sim" }, PsN = { "auto", "manual", "filename" }, OrN = { "100", "111", "110" }, CtN = { "brightness", "edge", "ridge", "bump" }, HdN = { "off", "hold", "predict" }, MdN = { "cv", "xgx" }, XmN = { "bridge", "folder" };
         public static string File { get { return Ini.InExeDir("VisionView.ini"); } }
         static string N(double v) { return v.ToString("0.###", CultureInfo.InvariantCulture); }
         static int Idx(string[] names, string v, int def) { for (int i = 0; i < names.Length; i++) if (string.Equals(names[i], v, StringComparison.OrdinalIgnoreCase)) return i; return def; }
@@ -53,6 +54,7 @@ namespace PullerView
             L("display_gain=" + N(Gain) + "      ; 画面に表示する画像の明るさ補正（解析には影響しない）");
             L("display_gamma=" + N(Gamma));
             L("cpu_cores=" + CpuCores + "           ; 解析に使うコア数 1〜（PC のコア数まで）。1=並列処理しない（軽いが 1 枚の解析時間は長い）");
+            L("exclude_auto_frames=" + ExFrames + " ; 固定角の自動除外: 直近この枚数で判断（15 枚たまるまでは除外しない）"); L("exclude_auto_pct=" + ExPct + "    ; このうち何 % 以上の画像で同じ角度に山が出たら固定角とみなすか"); L("exclude_auto_tol_deg=" + ExTol.ToString("0.#", CultureInfo.InvariantCulture) + " ; 同じ角度とみなす幅 ±[°]");
             L("cpu_limit_pct=" + CpuLimit + "      ; 画像処理の CPU 使用率の上限 [%]（PC 全体に対する割合）。1 枚処理するたびに休みを入れて平均をこの値以下にする。0=制限なし");
             L("cpu_low_priority=" + (CpuLowPri ? 1 : 0) + "    ; 1=画像処理の優先度を下げる（VB_FERROTEC.exe や画面操作を先に動かす）");
             L(""); L("[Camera]   ; VB_FERROTEC との接続（PullerView.ini [Host]）とは別の設定");
@@ -89,9 +91,10 @@ namespace PullerView
             {
                 VisionProcCfg p = VisionCfg.P[i]; L(""); L("[" + p.Name + "]" + (p.Decided ? "" : "   ; この工程の設定値は未定（仮の値）"));
                 L("enable=" + (ProcOn[i] ? 1 : 0) + "              ; 0=この工程は晶線解析の対象外にする");
-                L("contour=" + CtN[p.Contour] + "       ; brightness（輝度方式）／edge・ridge（輪郭方式）"); L("judge=" + (p.Judge == 1 ? "pair" : "single"));
+                L("contour=" + CtN[p.Contour] + "       ; brightness（輝度方式）／edge・ridge（輪郭の段差）／bump（外縁の凸部の高さ [%]。帯解析のみ）"); L("analysis=" + (p.Band ? "band" : "classic") + "        ; 輪郭方式の解析: band＝原画の解像度でリングの帯だけ解析（V2-v26。軽い）／classic＝従来の全画面解析"); L("judge=" + (p.Judge == 1 ? "pair" : "single"));
                 L("seam_threshold=" + N(p.Thr)); L("seam_threshold_strong=" + N(p.ThrStrong) + "   ; pair のとき、組の強い方に必要な値");
                 L("detect_range=" + N(p.R1a) + ":" + N(p.R1b) + (p.Range2 ? "," + N(p.R2a) + ":" + N(p.R2b) : "") + "   ; 検出範囲 [°]。2 区間のときは間がシールド遮蔽範囲");
+                L("seam_snr=" + N(p.Snr) + "            ; ノイズ比の条件（帯解析）: 山の高さ ≧ この倍率 × ノイズ（特徴量の中央値）を要求。0=無効"); L("exclude_deg=" + (p.Ex1b > p.Ex1a ? N(p.Ex1a) + ":" + N(p.Ex1b) : "") + (p.Ex2b > p.Ex2a ? (p.Ex1b > p.Ex1a ? "," : "") + N(p.Ex2a) + ":" + N(p.Ex2b) : "") + "        ; 除外する固定角 [°]（シールドの切り欠きなど。例 38:50,120:128。空＝なし。帯解析）"); L("exclude_auto=" + (p.ExclAuto ? 1 : 0) + "        ; 1=毎回ほぼ同じ角度に出る山を自動で除外する（[Vision] exclude_auto_*）");
                 L("hidden_rule=" + HdN[p.Hidden] + "      ; 未検出の画像の扱い: off／hold／predict"); L("hide_hold_sec=" + p.HoldSec); L("hide_margin_deg=" + p.MarginDeg); L("hide_lost_sec=" + p.LostSec);
                 L("search_frame=" + (p.Roi ? 1 : 0) + "        ; 1=探索枠を使う（リングを探す範囲を画像の一部に限る。XG-X のように坩堝全体が写る画像で使う）");
                 L("search_rect=" + N(p.Rx) + "," + N(p.Ry) + "," + N(p.Rw) + "," + N(p.Rh) + "   ; 探索枠: 左,上,幅,高さ [画像の幅・高さに対する %]");
@@ -124,7 +127,7 @@ namespace PullerView
                 string mp = V(d, "manual_process"); for (int i = 0; i < VisionCfg.P.Length; i++) if (string.Equals(VisionCfg.P[i].Name, mp, StringComparison.OrdinalIgnoreCase)) VisionCfg.Proc = i;
                 VisionCfg.Orient = Idx(OrN, V(d, "crystal_orientation"), VisionCfg.Orient); VisionCfg.TruthN = I(d, "truth_n", VisionCfg.TruthN, 1, 1000); VisionCfg.NgPct = I(d, "ng_threshold_pct", VisionCfg.NgPct, 0, 100);
                 VisionCfg.DelaySec = I(d, "judge_delay_sec", VisionCfg.DelaySec, 0, 86400); VV.StaleSec = I(d, "meas_stale_sec", VV.StaleSec, 1, 86400); VisionCfg.TolDeg = I(d, "tolerance_deg", VisionCfg.TolDeg, 1, 45); PairTol = Dn(d, "pair_tol_deg", PairTol); Aspect = Dn(d, "ring_aspect", Aspect); if (Aspect < 0.3 || Aspect > 1.5) Aspect = 0.93;
-                Pane = I(d, "pane", Pane ? 1 : 0, 0, 1) == 1; Gain = Dn(d, "display_gain", Gain); Gamma = Dn(d, "display_gamma", Gamma); if (Gain <= 0) Gain = 1; if (Gamma <= 0) Gamma = 1; CpuCores = I(d, "cpu_cores", CpuCores, 1, 64); CpuLimit = I(d, "cpu_limit_pct", CpuLimit, 0, 100); CpuLowPri = I(d, "cpu_low_priority", CpuLowPri ? 1 : 0, 0, 1) == 1;
+                Pane = I(d, "pane", Pane ? 1 : 0, 0, 1) == 1; Gain = Dn(d, "display_gain", Gain); Gamma = Dn(d, "display_gamma", Gamma); if (Gain <= 0) Gain = 1; if (Gamma <= 0) Gamma = 1; ExFrames = I(d, "exclude_auto_frames", ExFrames, 15, 1000); ExPct = I(d, "exclude_auto_pct", ExPct, 5, 100); ExTol = Math.Max(0.5, Math.Min(15, Dn(d, "exclude_auto_tol_deg", ExTol))); CpuCores = I(d, "cpu_cores", CpuCores, 1, 64); CpuLimit = I(d, "cpu_limit_pct", CpuLimit, 0, 100); CpuLowPri = I(d, "cpu_low_priority", CpuLowPri ? 1 : 0, 0, 1) == 1;
                 d = ini.Section("Camera"); string ip = V(d, "ip"); IPAddress a; if (ip != null && IPAddress.TryParse(ip, out a) && a.AddressFamily == AddressFamily.InterNetwork) { byte[] ab = a.GetAddressBytes(); for (int i = 0; i < 4; i++) CameraCfg.Ip[i] = ab[i]; }
                 CameraCfg.Port = I(d, "port", CameraCfg.Port, 1, 65535); string dl = V(d, "delimiter"); if (dl != null) CameraCfg.Delimiter = dl.Replace("+", "").ToUpperInvariant() == "CRLF" ? 1 : 0; CameraCfg.CameraNo = I(d, "camera_no", CameraCfg.CameraNo, 0, 4);
                 CameraCfg.ReconnectSec = I(d, "reconnect_sec", CameraCfg.ReconnectSec, 1, 3600); CameraCfg.TimeoutSec = I(d, "timeout_sec", CameraCfg.TimeoutSec, 1, 600); CameraCfg.RejectChecksum = I(d, "reject_checksum", CameraCfg.RejectChecksum ? 1 : 0, 0, 1) == 1; CameraCfg.RawDump = I(d, "raw_dump", CameraCfg.RawDump ? 1 : 0, 0, 1) == 1;
@@ -141,6 +144,7 @@ namespace PullerView
                 for (int i = 0; i < VisionCfg.P.Length; i++)
                 {
                     VisionProcCfg p = VisionCfg.P[i]; d = ini.Section(p.Name); ProcOn[i] = I(d, "enable", ProcOn[i] ? 1 : 0, 0, 1) == 1; p.Contour = Idx(CtN, V(d, "contour"), p.Contour); string jg = V(d, "judge"); if (jg != null) p.Judge = jg.ToLowerInvariant() == "pair" ? 1 : 0;
+                    { string an = V(d, "analysis"); if (an != null) p.Band = an.Trim().ToLowerInvariant() != "classic"; p.Snr = Math.Max(0, Math.Min(1000, Dn(d, "seam_snr", p.Snr))); p.ExclAuto = I(d, "exclude_auto", p.ExclAuto ? 1 : 0, 0, 1) == 1; string ex = V(d, "exclude_deg"); if (ex != null) { p.Ex1a = p.Ex1b = p.Ex2a = p.Ex2b = 0; int en = 0; foreach (string part in ex.Split(new char[] { ',' })) { string[] ab = part.Split(new char[] { ':' }); double lo, hi; if (ab.Length == 2 && double.TryParse(ab[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out lo) && double.TryParse(ab[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out hi) && hi > lo) { if (en == 0) { p.Ex1a = lo; p.Ex1b = hi; } else if (en == 1) { p.Ex2a = lo; p.Ex2b = hi; } en++; } } } }
                     p.Thr = Dn(d, "seam_threshold", p.Thr); p.ThrStrong = Dn(d, "seam_threshold_strong", p.ThrStrong); p.Hidden = Idx(HdN, V(d, "hidden_rule"), p.Hidden); p.HoldSec = I(d, "hide_hold_sec", p.HoldSec, 0, 3600); p.MarginDeg = I(d, "hide_margin_deg", p.MarginDeg, 0, 45); p.LostSec = I(d, "hide_lost_sec", p.LostSec, 0, 3600);
                     { string sv = V(d, "seam_score"); if (sv != null) p.Score = sv.Trim().ToLowerInvariant() == "sigma" ? 1 : 0; else if (p.Contour == 0 && V(d, "seam_threshold") != null) { p.Thr = 2.5; M.Log("VisionView: [" + p.Name + "] に seam_score が無いため（V2-v14 以前の INI）、偏差方式の既定値（seam_score=sigma、peak_select=top、seam_threshold=2.5）にしました"); } sv = V(d, "peak_select"); if (sv != null) p.Peak = sv.Trim().ToLowerInvariant() == "top" ? 1 : 0; p.PartnerRatio = Math.Max(0.1, Math.Min(1.0, Dn(d, "partner_ratio", p.PartnerRatio))); } p.Sharp = Math.Max(0, Math.Min(10, Dn(d, "sharpen", p.Sharp))); p.SharpSigma = Math.Max(0.3, Math.Min(20, Dn(d, "sharpen_sigma", p.SharpSigma))); p.DispAdj = I(d, "disp_adjust", p.DispAdj ? 1 : 0, 0, 1) == 1; p.DispBlack = I(d, "disp_black", p.DispBlack, 0, 254); p.DispWhite = I(d, "disp_white", p.DispWhite, 1, 255); if (p.DispWhite <= p.DispBlack) p.DispWhite = Math.Min(255, p.DispBlack + 1); p.DispGamma = Math.Max(0.2, Math.Min(3, Dn(d, "disp_gamma", p.DispGamma))); p.DispDetail = Math.Max(0, Math.Min(8, Dn(d, "disp_detail", p.DispDetail))); p.Roi = I(d, "search_frame", p.Roi ? 1 : 0, 0, 1) == 1; p.RoiAuto = I(d, "search_auto", p.RoiAuto ? 1 : 0, 0, 1) == 1; string sr = V(d, "search_rect");
                     if (!string.IsNullOrEmpty(sr)) { string[] q = sr.Split(new char[] { ',' }); double[] v = new double[4]; bool okr = q.Length == 4; for (int k = 0; okr && k < 4; k++) okr = double.TryParse(q[k].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v[k]) && v[k] >= 0 && v[k] <= 100; if (okr && v[2] >= 1 && v[3] >= 1) { p.Rx = v[0]; p.Ry = v[1]; p.Rw = v[2]; p.Rh = v[3]; } }
@@ -231,10 +235,23 @@ namespace PullerView
         static HiddenRule hr, hrShow; static List<bool> q = new List<bool>(); static double? lastDet; static bool lostFlag; static int curProc = -2; static double tAcc; static DateTime prevTime = DateTime.MinValue;
         static double Pitch { get { return VisionCfg.Orient == 1 ? 120.0 : VisionCfg.Orient == 2 ? 180.0 : 90.0; } }
         public static double[][] Ranges(VisionProcCfg p) { return p.Range2 ? new double[][] { new double[] { p.R1a, p.R1b }, new double[] { p.R2a, p.R2b } } : new double[][] { new double[] { p.R1a, p.R1b } }; }
-        public static VParam Param(VisionProcCfg p) { VParam c = new VParam(); c.Contour = p.Contour; c.Pair = p.Judge == 1; c.Thr = p.Thr; c.ThrStrong = p.ThrStrong; c.Expect = Pitch; c.PairTol = VisionIni.PairTol; c.Aspect = VisionIni.Aspect; c.Ranges = Ranges(p); c.Sigma = p.Score == 1; c.Top = p.Peak == 1; c.PartnerRatio = p.PartnerRatio; return c; }
+        public static VParam Param(VisionProcCfg p) { VParam c = new VParam(); c.Contour = p.Contour; c.Pair = p.Judge == 1; c.Thr = p.Thr; c.ThrStrong = p.ThrStrong; c.Expect = Pitch; c.PairTol = VisionIni.PairTol; c.Aspect = VisionIni.Aspect; c.Ranges = Ranges(p); c.Sigma = p.Score == 1; c.Top = p.Peak == 1; c.PartnerRatio = p.PartnerRatio; c.Band = p.Band || p.Contour == 3; c.Snr = p.Snr; { List<double[]> ex = new List<double[]>(); if (p.Ex1b > p.Ex1a) ex.Add(new double[] { p.Ex1a, p.Ex1b }); if (p.Ex2b > p.Ex2a) ex.Add(new double[] { p.Ex2a, p.Ex2b }); c.Exclude = ex.ToArray(); } return c; }
+        // V2-v26 帯解析: 工程ごとの前回のリング（追従）と、固定角の自動除外の履歴。工程が切り替わったら捨てる
+        static readonly VTrack[] Trk = { new VTrack(), new VTrack(), new VTrack(), new VTrack(), new VTrack() }; static readonly VFixed[] Fxd = { new VFixed(), new VFixed(), new VFixed(), new VFixed(), new VFixed() }; static volatile bool bandReset;
+        static VResult AnalyzeBandFrame(byte[] px, int off, int w, int h, int stride, bool bu, int bpp, int proc)
+        {
+            if (bandReset) { bandReset = false; for (int i = 0; i < Trk.Length; i++) { Trk[i].Reset(); Fxd[i].Reset(); } }
+            VisionProcCfg p = VisionCfg.P[proc]; VParam c = Param(p); VResult r = VisionAnalyzer.AnalyzeBand(px, off, w, h, stride, bu, bpp, c, Trk[proc]);
+            if (p.ExclAuto && r.Valid)
+            {
+                VFixed fx = Fxd[proc]; fx.Frames = VisionIni.ExFrames; fx.Pct = VisionIni.ExPct; fx.Tol = VisionIni.ExTol; List<double> dg = new List<double>(); foreach (VSeam sm in r.Seams) dg.Add(sm.Deg);
+                List<double> fixedDeg = fx.Update(dg); if (fixedDeg.Count > 0) { r.Removed += r.Seams.RemoveAll(delegate (VSeam sm) { return fixedDeg.Contains(sm.Deg); }); VisionAnalyzer.Rejudge(r, c); }
+            }
+            return r;
+        }
         static void ResetJudge(int proc)
         {
-            curProc = proc; q = new List<bool>(); lastDet = null; lostFlag = false; tAcc = 0; prevTime = DateTime.MinValue; Hist.Clear(); ConfHist.Clear(); Conf = double.NaN; Hit = Cnt = 0;
+            bandReset = true; curProc = proc; q = new List<bool>(); lastDet = null; lostFlag = false; tAcc = 0; prevTime = DateTime.MinValue; Hist.Clear(); ConfHist.Clear(); Conf = double.NaN; Hit = Cnt = 0;
             if (proc >= 0) { VisionProcCfg p = VisionCfg.P[proc]; double[][] rg = Ranges(p); hr = new HiddenRule(rg, p.Hidden == 2, p.Hidden == 0 ? -1.0 : p.HoldSec, p.MarginDeg, Pitch, p.LostSec); hrShow = new HiddenRule(rg, true, 0, 0, Pitch, p.LostSec); Judge = "WAIT"; }
             else { hr = hrShow = null; Judge = "OFF"; }
         }
@@ -479,7 +496,8 @@ namespace PullerView
                 try { px = Adjust(px, off, w, h, stride, bu, bpp, VisionCfg.P[proc]); off = 0; stride = w * bpp; bu = false; }
                 catch (Exception ex) { M.Log("VisionView: 画像調整で例外 — " + ex.Message); }
             }
-            if (proc >= 0) { int ow, oh; double sc; byte[] red = VisionAnalyzer.Red(px, off, w, h, stride, bu, bpp, out ow, out oh, out sc); f.R = VisionAnalyzer.Analyze(red, ow, oh, sc, Param(VisionCfg.P[proc])); LastMs = f.R.Ms; }
+            if (proc >= 0 && VisionCfg.P[proc].Contour != 0 && (VisionCfg.P[proc].Band || VisionCfg.P[proc].Contour == 3)) { f.R = AnalyzeBandFrame(px, off, w, h, stride, bu, bpp, proc); LastMs = f.R.Ms; }   // V2-v26: 帯解析（縮小しない）
+            else if (proc >= 0) { int ow, oh; double sc; byte[] red = VisionAnalyzer.Red(px, off, w, h, stride, bu, bpp, out ow, out oh, out sc); f.R = VisionAnalyzer.Analyze(red, ow, oh, sc, Param(VisionCfg.P[proc])); LastMs = f.R.Ms; }
             Bitmap disp = null; double dsc = 1; pT = pw.Elapsed.TotalMilliseconds; if (makeDisp) { try { DispCfg = proc >= 0 ? VisionCfg.P[proc] : null; disp = MakeDisp(px, off, w, h, stride, bu, bpp, out dsc); if (full == null && FullWanted > 0) { double fs; full = MakeDisp(px, off, w, h, stride, bu, bpp, FullW, out fs); } } catch (Exception ex) { M.Log("VisionView: 表示用画像の作成に失敗 — " + ex.Message); } }
             f.DispScale = dsc; pDisp += pw.Elapsed.TotalMilliseconds - pT;
             if (makeDisp) { Perf.Add(2, pw.Elapsed.TotalMilliseconds); Perf.Add(3, pDec); if (f.R != null) Perf.Add(4, f.R.Ms); Perf.Add(5, pDisp); }
