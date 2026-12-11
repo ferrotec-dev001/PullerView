@@ -49,15 +49,17 @@ namespace PullerView
             return r;
         }
         /// <summary>粗探索: 1/k の縮小画像でリングのおおよその中心・半径を求める。</summary>
-        static bool CoarseLocate(Src s, int k, double q, out double cx, out double cy, out double a)
+        static bool CoarseLocate(Src s, int k, double q, bool largest, double ex, double ey, double ea, out double cx, out double cy, out double a)
         {
             cx = cy = a = 0; int W, H; byte[] red = Reduce(s, k, out W, out H); if (W < 16 || H < 16) return false; byte[] G = Blur5(red, W, H); int kk = Math.Max(7, (int)(31.0 * s.W / 1216 / k) | 1); byte[] Th = TopHat(G, W, H, kk);
             int mx = 0; for (int i = 0; i < Th.Length; i++) if (Th[i] > mx) mx = Th[i];
             int t = (int)Math.Floor(Math.Max(2.0, mx * 0.35)); bool[] bw = new bool[W * H]; for (int i = 0; i < bw.Length; i++) bw[i] = Th[i] > t;
+            if (ea > 0) for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) { double dx = ((x + 0.5) * k - 0.5 - ex) / ea, dy = ((y + 0.5) * k - 0.5 - ey) / (ea * q); if (dx * dx + dy * dy < 1) bw[y * W + x] = false; }   // 内側の輪（結晶頭部の模様など）を除いて、その外側の輪を探す
             int[] lab = new int[W * H]; List<int> area = Label(bw, W, H, lab); if (area.Count < 2) return false;
-            int am = 0; for (int i = 1; i < area.Count; i++) if (area[i] > am) am = area[i];
+            if (ea > 0) { for (int i = 0; i < area.Count; i++) area[i] = 0; for (int i = 0; i < lab.Length; i++) if (lab[i] > 0 && bw[i]) area[lab[i]]++; }
+            int am = 0; for (int i = 1; i < area.Count; i++) if (area[i] > am) am = area[i]; if (am < 4) return false;
             List<double> xs = new List<double>(), ys = new List<double>();
-            for (int i = 0; i < lab.Length; i++) if (lab[i] > 0 && area[lab[i]] >= 0.2 * am) { xs.Add(i % W); ys.Add(i / W); }
+            for (int i = 0; i < lab.Length; i++) if (lab[i] > 0 && area[lab[i]] >= (largest ? 1.0 : 0.2) * am) { xs.Add(i % W); ys.Add(i / W); }
             if (xs.Count < 8) return false;
             if (!Fit(xs, ys, q, out cx, out cy, out a)) return false; cx = (cx + 0.5) * k - 0.5; cy = (cy + 0.5) * k - 0.5; a *= k; return a >= 3;
         }
@@ -122,7 +124,7 @@ namespace PullerView
                 List<double> r = new List<double>(); List<int> ix = new List<int>(); for (int j = 0; j < ang.Length; j++) if (ok[j]) { r.Add(rr[j]); ix.Add(j); }
                 good = r.Count; if (r.Count < 12) return false;
                 List<double> xs = new List<double>(), ys = new List<double>();
-                if (useEdge) { double p60 = Percentile(r.ToArray(), 60); for (int k = 0; k < r.Count; k++) if (r[k] <= p60) { double d = ang[ix[k]] * Math.PI / 180; xs.Add(cx + Math.Cos(d) * a * r[k]); ys.Add(cy + Math.Sin(d) * a * q * r[k]); } }
+                if (useEdge) { double p60 = Percentile(r.ToArray(), 70), p15 = Percentile(r.ToArray(), 15); for (int k = 0; k < r.Count; k++) if (r[k] <= p60 && r[k] >= p15) { double d = ang[ix[k]] * Math.PI / 180; xs.Add(cx + Math.Cos(d) * a * r[k]); ys.Add(cy + Math.Sin(d) * a * q * r[k]); } }
                 else { double med = Median(r); List<double> ad = new List<double>(); foreach (double v in r) ad.Add(Math.Abs(v - med)); double lim = 3.5 * 1.4826 * Median(ad) + 0.002; for (int k = 0; k < r.Count; k++) if (Math.Abs(r[k] - med) < lim) { double d = ang[ix[k]] * Math.PI / 180; xs.Add(cx + Math.Cos(d) * a * r[k]); ys.Add(cy + Math.Sin(d) * a * q * r[k]); } }
                 double nx, ny, na2; if (!Fit(xs, ys, q, out nx, out ny, out na2)) return false;
                 if (na2 < 0.6 * a0 || na2 > 1.6 * a0 || Math.Abs(nx - x0) > 0.6 * a0 || Math.Abs(ny - y0) > 0.6 * a0) return false;   // 元の位置から大きく外れたら採用しない
@@ -134,7 +136,7 @@ namespace PullerView
         /// <summary>凸部の高さ H(θ)[%] = 外縁の相対半径 ÷ 周囲 ±15°の中央値 − 1。</summary>
         static double[] BumpFeat(double[] rr, bool[] ok)
         {
-            int n = rr.Length, w = (int)(15.0 / STEP); double[] H = new double[n]; List<double> v = new List<double>(2 * w + 1);
+            int n = rr.Length, w = (int)(30.0 / STEP); double[] H = new double[n]; List<double> v = new List<double>(2 * w + 1);
             for (int j = 0; j < n; j++)
             {
                 H[j] = double.NaN; if (!ok[j]) continue; v.Clear(); for (int k = Math.Max(0, j - w); k <= Math.Min(n - 1, j + w); k++) if (ok[k]) v.Add(rr[k]);
@@ -151,7 +153,14 @@ namespace PullerView
             int qual = 0; for (int j = 0; j < n; j++) if (ok[j] && rr[j] > 0.94 && rr[j] < 1.06) qual++; R.Quality = qual;
             if (bump) { for (int j = 0; j < n; j++) ok[j] = ok[j] && rr[j] > 0.88 && rr[j] < 1.13; }
             else for (int j = 0; j < n; j++) ok[j] = ok[j] && rr[j] > (edge ? 0.985 : 0.97) && rr[j] < 1.06;
-            double[] D = bump ? BumpFeat(rr, ok) : DFeat(rr, ok);
+            double[] D;
+            if (bump)
+            {
+                D = BumpFeat(rr, ok); bool ch = false; for (int j = 0; j < n; j++) if (!double.IsNaN(D[j]) && Math.Abs(D[j]) > BumpMax) { ok[j] = false; ch = true; }   // 外縁が大きく外れた点（シールドの切り欠きなど）は無効
+                if (ch) D = BumpFeat(rr, ok); if (c.Dip) for (int j = 0; j < n; j++) if (!double.IsNaN(D[j])) D[j] = Math.Abs(D[j]);
+            }
+            else D = DFeat(rr, ok);
+            double[] F = (double[])D.Clone();
             for (int j = 0; j < n; j++) if (!InRanges(c.Ranges, ang[j])) D[j] = double.NaN;
             { List<double> nz = new List<double>(); for (int j = 0; j < n; j++) if (!double.IsNaN(D[j])) nz.Add(Math.Abs(D[j])); R.Noise = nz.Count > 0 ? Median(nz) : double.NaN; }
             double thr = Math.Max(c.Thr, c.Snr > 0 && !double.IsNaN(R.Noise) ? c.Snr * R.Noise : 0);
@@ -160,14 +169,15 @@ namespace PullerView
             foreach (int j in ord)
             {
                 if (double.IsNaN(D[j]) || D[j] < thr) break;
-                bool far = true; foreach (VSeam s in R.Seams) if (Math.Abs(ang[j] - s.Deg) <= 8.0) far = false; if (!far) continue;
+                bool far = true; foreach (VSeam s in R.Seams) if (Math.Abs(ang[j] - s.Deg) <= (bump ? 15.0 : 8.0)) far = false; if (!far) continue;
+                { int nv = 0; bool higherOut = false; for (int i = j - 6; i <= j + 6; i++) { if (i < 0 || i >= n || double.IsNaN(F[i])) continue; nv++; if (double.IsNaN(D[i]) && F[i] > D[j]) higherOut = true; } if (higherOut || nv < EdgeNv) continue; }   // 検出範囲や有効範囲の端に張り付いた山は採らない
                 if (InRanges(c.Exclude, ang[j])) { R.Removed++; continue; }
                 int k0 = Math.Max(0, j - 6), k1 = Math.Min(n - 1, j + 6), k = j; double best = double.NegativeInfinity;
                 if (edge) { for (int i = k0; i <= k1; i++) if (ok[i] && rr[i] > best) { best = rr[i]; k = i; } }
                 else if (!bump) { List<double> v = new List<double>(); for (int i = Math.Max(0, j - 16); i <= Math.Min(n - 1, j + 16); i++) if (ok[i]) v.Add(rr[i]); double bs = v.Count > 0 ? Median(v) : rr[j]; best = -1; for (int i = k0; i <= k1; i++) { double dv = ok[i] ? Math.Abs(rr[i] - bs) : -1.0; if (dv > best) { best = dv; k = i; } } }
                 VSeam sm = new VSeam(); sm.Deg = ang[j]; sm.Mark = ang[k]; sm.R = rr[k]; sm.D = D[j]; double dd = sm.Mark * Math.PI / 180; sm.X = cx + Math.Cos(dd) * a * sm.R; sm.Y = cy + Math.Sin(dd) * b * sm.R; R.Seams.Add(sm);
             }
-            if (bump) for (int j = 0; j < n; j++) if (!double.IsNaN(D[j]) && D[j] < 0) D[j] = 0;   // グラフは凸側だけ
+            if (bump && !c.Dip) for (int j = 0; j < n; j++) if (!double.IsNaN(D[j]) && D[j] < 0) D[j] = 0;   // グラフは凸側だけ
             R.Valid = true; R.Cx = cx; R.Cy = cy; R.A = a; R.B = b; R.Ang = ang; R.D = D; Rejudge(R, c); return R;
         }
         /// <summary>山の一覧から判定をやり直す（固定角を外したあとにも使う）。</summary>
@@ -186,6 +196,15 @@ namespace PullerView
             for (int j = 0; j < 151; j++) { bool al = Ray(s, cx, cy, a, b, -60 + j * 2.0, 2.0, 1, R, col); double m = 0; if (al) for (int i = 0; i < col.Length; i++) if (col[i] > m) m = col[i]; pk[j] = m; }
             return Percentile(pk, 80);
         }
+        /// <summary>リング候補の優劣。外側の大きい輪を優先し、それ以外は明るい方（同程度なら外側）。</summary>
+        static bool Better(VResult n, VResult o)
+        {
+            if (n.A > 1.3 * o.A && n.Quality >= GoodQuality && n.Score >= OuterScore * o.Score) return true;
+            if (o.A > 1.3 * n.A && o.Quality >= GoodQuality && o.Score >= OuterScore * n.Score) return false;
+            if (n.A < 0.77 * o.A && o.Quality >= GoodQuality) return false;   // 確かな輪から内側の輪へは移らない
+            return n.Score > 1.1 * o.Score || (n.A > 1.05 * o.A && n.Score >= 0.8 * o.Score);
+        }
+        public static double BumpMax = 6; public static int EdgeNv = 11;
         static VResult BandFrom(Src s, VParam c, double cx, double cy, double a, double band0)
         {
             double q = c.Aspect; if (a < 3) return null;
@@ -198,14 +217,14 @@ namespace PullerView
             VResult R = Peaks(c, ang, rr, ok, cx, cy, a, a * q); R.Score = RingScore(s, cx, cy, a, a * q); return R;
         }
         public static int RelocateEvery = 10;   // 追従中でも、この枚数ごとに粗探索の結果と比べる（誤ったリングへの張り付き防止）。1＝毎回
-        const int MinQuality = 60, GoodQuality = 300;   // Quality＝リングに沿って有効だった角度の数（最大 601）。低いときは早めに粗探索からやり直す
+        const int MinQuality = 60, GoodQuality = 300; public static double OuterScore = 0.3;   // Quality＝リングに沿って有効だった角度の数（最大 601）。低いときは早めに粗探索からやり直す
         /// <summary>帯解析の入口。bgr は原画（24/32bit）。tr に前回のリングがあれば追従し、無い・外したときは粗探索からやり直す。</summary>
         public static VResult AnalyzeBand(byte[] bgr, int off, int w, int h, int stride, bool bu, int bpp, VParam c, VTrack tr)
         {
             Src s = new Src(); s.P = bgr; s.Off = off; s.W = w; s.H = h; s.Stride = stride; s.Bu = bu; s.Bpp = bpp; Stopwatch sw = Stopwatch.StartNew(); VResult R = null; TCoarse = TRefine = TFine = 0;
             try
             {
-                bool force = tr != null && tr.Has && ++tr.Since >= RelocateEvery;   // ときどき粗探索からやり直して、誤ったリングへの張り付きを防ぐ
+                bool force = tr != null && tr.Has && (++tr.Since >= RelocateEvery || tr.Quality < GoodQuality);   // 確からしさが低い間は毎回探し直す   // ときどき粗探索からやり直して、誤ったリングへの張り付きを防ぐ
                 if (tr != null && tr.Has)
                 {
                     R = BandFrom(s, c, tr.Cx, tr.Cy, tr.A, 0.12);
@@ -217,12 +236,18 @@ namespace PullerView
                     int k = Math.Max(2, (int)Math.Round(w / 320.0)); VResult best = null;
                     for (int tries = 0; tries < 2 && k >= 2; tries++, k /= 2)
                     {
-                        double t0 = sw.Elapsed.TotalMilliseconds, cx, cy, a; bool okc = CoarseLocate(s, k, c.Aspect, out cx, out cy, out a); TCoarse += sw.Elapsed.TotalMilliseconds - t0;
-                        VResult r2 = okc ? BandFrom(s, c, cx, cy, a, 0.15) : null;
-                        if (r2 != null && r2.Quality >= MinQuality && (best == null || r2.Score > best.Score)) best = r2;
+                        double t0 = sw.Elapsed.TotalMilliseconds, cx, cy, a; List<VResult> cand = new List<VResult>();
+                        for (int md = 0; md < 1; md++)
+                        {   // 候補: 明るい部分すべてに当てはめた輪と、その外側の輪
+                            t0 = sw.Elapsed.TotalMilliseconds; bool okc = CoarseLocate(s, k, c.Aspect, md == 1, 0, 0, 0, out cx, out cy, out a); TCoarse += sw.Elapsed.TotalMilliseconds - t0;
+                            VResult r2 = okc ? BandFrom(s, c, cx, cy, a, 0.15) : null; if (r2 == null || r2.Quality < MinQuality) continue; cand.Add(r2);
+                            t0 = sw.Elapsed.TotalMilliseconds; bool oko = CoarseLocate(s, k, c.Aspect, false, r2.Cx, r2.Cy, r2.A * 1.25, out cx, out cy, out a); TCoarse += sw.Elapsed.TotalMilliseconds - t0;
+                            VResult r3 = oko && a > 1.3 * r2.A ? BandFrom(s, c, cx, cy, a, 0.15) : null; if (r3 != null && r3.Quality >= MinQuality) cand.Add(r3);
+                        }
+                        foreach (VResult r2 in cand) if (best == null || Better(r2, best)) best = r2;
                         if (best != null && best.Quality >= GoodQuality) break;   // 確からしさが低いときは、縮小率を半分にしてもう一度探す（小さいリング用）
                     }
-                    if (best != null && (R == null || best.Score > 1.1 * R.Score || (best.A > 1.05 * R.A && best.Score >= 0.8 * R.Score))) R = best;   // 明るい方の輪を採る。同程度の明るさなら外側の輪（メニスカスは最も外側の明るい輪。内側の模様への張り付きを防ぐ）、それ以外は追従の結果を保つ
+                    if (best != null && (R == null || Better(best, R))) R = best;   // 明るい方の輪を採る。同程度の明るさなら外側の輪（メニスカスは最も外側の明るい輪。内側の模様への張り付きを防ぐ）、それ以外は追従の結果を保つ
                     if (tr != null) tr.Since = 0;
                 }
             }

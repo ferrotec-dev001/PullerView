@@ -29,7 +29,7 @@ namespace PullerView
         public int Contour = 1; public bool Pair = true; public double Thr = 0.6, ThrStrong = 0.8, Expect = 90, PairTol = 10;
         public double[][] Ranges = { new double[] { -6, 186 } };
         public bool Sigma, Top; public double PartnerRatio = 0.6;      // V2-v14（brightness）: Sigma=特徴量を画像ごとのばらつき σ で割る／Top=最大の山と、そこから晶線間隔だけ離れた山だけを採用
-        public bool Band; public double Snr; public double[][] Exclude;   // V2-v26: Band=原画の解像度でリングの帯だけを解析／Snr=山の高さ ≧ Snr×ノイズ を要求（0=無効）／Exclude=固定角として除外する角度範囲
+        public bool Band, Dip; public double Snr; public double[][] Exclude;   // V2-v26: Band=原画の解像度でリングの帯だけを解析／Snr=山の高さ ≧ Snr×ノイズ を要求（0=無効）／Exclude=固定角として除外する角度範囲
         public double Aspect = 0.93;                                   // リングの縦横比 b/a（カメラの見下ろし角）。contour 方式で固定値として使う
     }
 

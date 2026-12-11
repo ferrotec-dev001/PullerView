@@ -9,7 +9,7 @@ namespace PullerView
     public class VisionProcCfg
     {
         public string Name; public int Contour;   // 0=brightness 1=edge 2=ridge 3=bump（外縁の凸部の高さ。V2-v26）
-        public bool Band = true, ExclAuto; public double Snr = 0, Ex1a, Ex1b, Ex2a, Ex2b;   // V2-v26: Band=帯解析（原画の解像度でリングの帯だけ解析）／ExclAuto=固定角の自動除外／Snr=ノイズ比の条件（0=無効）／Ex=除外する固定角（開始=終了なら無し）
+        public bool Band = true, ExclAuto, Dip = true;   /* Dip（V2-v27）: bump で内向きのへこみも晶線として検出する */ public double Snr = 0, Ex1a, Ex1b, Ex2a, Ex2b;   // V2-v26: Band=帯解析（原画の解像度でリングの帯だけ解析）／ExclAuto=固定角の自動除外／Snr=ノイズ比の条件（0=無効）／Ex=除外する固定角（開始=終了なら無し）
         public int Judge;                         // 0=single 1=pair
         public double Thr, ThrStrong, R1a, R1b, R2a, R2b; public bool Range2;
         public int Hidden;                        // 0=off 1=hold 2=predict
