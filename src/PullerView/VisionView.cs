@@ -21,6 +21,11 @@ namespace PullerView
     public static class VisionIni
     {
         public static bool Pane = true; public static double Gain = 3.4, Gamma = 0.55, PairTol = 10, Aspect = 0.93; public static string Loaded = "";
+        // V2-v25 CPU 負荷の制限: 解析に使うコア数／画像処理の CPU 使用率の上限 [%]（PC 全体＝全コア合計に対する割合。0=制限なし）／画像処理の優先度を下げる
+        public static int CpuCores = 1, CpuLimit = 20; public static bool CpuLowPri = true;
+        public static int CoresUsed { get { return Math.Max(1, Math.Min(CpuCores, Environment.ProcessorCount)); } }
+        /// <summary>1 枚の処理に busyMs かかったとき、上限を守るために次の画像まで休む時間 [ms]。処理中は CoresUsed 個のコアを使い切ったとみなす（多めの見積り）。</summary>
+        public static int ThrottleMs(double busyMs) { if (CpuLimit <= 0 || CpuLimit >= 100) return 0; double w = busyMs * CoresUsed * 100.0 / (CpuLimit * (double)Environment.ProcessorCount) - busyMs; return w < 1 ? 0 : (int)Math.Min(10000, w); }
         public static bool[] ProcOn = { true, true, true, true, false };   // NECK CROWN SHOULDER BODY TAIL（TAIL は検出方式が未定のため既定 OFF）
         static readonly string[] SrcN = { "camera", "file", "sim" }, PsN = { "auto", "manual", "filename" }, OrN = { "100", "111", "110" }, CtN = { "brightness", "edge", "ridge" }, HdN = { "off", "hold", "predict" }, MdN = { "cv", "xgx" }, XmN = { "bridge", "folder" };
         public static string File { get { return Ini.InExeDir("VisionView.ini"); } }
@@ -47,6 +52,9 @@ namespace PullerView
             L("pane=" + (Pane ? 1 : 0) + "                ; 1=右欄（VisionView）を開く 0=畳む（タイトル行のカメラのアイコンで切替）");
             L("display_gain=" + N(Gain) + "      ; 画面に表示する画像の明るさ補正（解析には影響しない）");
             L("display_gamma=" + N(Gamma));
+            L("cpu_cores=" + CpuCores + "           ; 解析に使うコア数 1〜（PC のコア数まで）。1=並列処理しない（軽いが 1 枚の解析時間は長い）");
+            L("cpu_limit_pct=" + CpuLimit + "      ; 画像処理の CPU 使用率の上限 [%]（PC 全体に対する割合）。1 枚処理するたびに休みを入れて平均をこの値以下にする。0=制限なし");
+            L("cpu_low_priority=" + (CpuLowPri ? 1 : 0) + "    ; 1=画像処理の優先度を下げる（VB_FERROTEC.exe や画面操作を先に動かす）");
             L(""); L("[Camera]   ; VB_FERROTEC との接続（PullerView.ini [Host]）とは別の設定");
             L("model=" + MdN[CameraCfg.Model] + "              ; 画像処理装置の機種: cv（CV シリーズ。下の ip／port へ TCP 接続）／xgx（XG-X。[Xgx] の設定で取り込み）");
             L("ip=" + CameraCfg.Ip[0] + "." + CameraCfg.Ip[1] + "." + CameraCfg.Ip[2] + "." + CameraCfg.Ip[3]);
@@ -116,7 +124,7 @@ namespace PullerView
                 string mp = V(d, "manual_process"); for (int i = 0; i < VisionCfg.P.Length; i++) if (string.Equals(VisionCfg.P[i].Name, mp, StringComparison.OrdinalIgnoreCase)) VisionCfg.Proc = i;
                 VisionCfg.Orient = Idx(OrN, V(d, "crystal_orientation"), VisionCfg.Orient); VisionCfg.TruthN = I(d, "truth_n", VisionCfg.TruthN, 1, 1000); VisionCfg.NgPct = I(d, "ng_threshold_pct", VisionCfg.NgPct, 0, 100);
                 VisionCfg.DelaySec = I(d, "judge_delay_sec", VisionCfg.DelaySec, 0, 86400); VV.StaleSec = I(d, "meas_stale_sec", VV.StaleSec, 1, 86400); VisionCfg.TolDeg = I(d, "tolerance_deg", VisionCfg.TolDeg, 1, 45); PairTol = Dn(d, "pair_tol_deg", PairTol); Aspect = Dn(d, "ring_aspect", Aspect); if (Aspect < 0.3 || Aspect > 1.5) Aspect = 0.93;
-                Pane = I(d, "pane", Pane ? 1 : 0, 0, 1) == 1; Gain = Dn(d, "display_gain", Gain); Gamma = Dn(d, "display_gamma", Gamma); if (Gain <= 0) Gain = 1; if (Gamma <= 0) Gamma = 1;
+                Pane = I(d, "pane", Pane ? 1 : 0, 0, 1) == 1; Gain = Dn(d, "display_gain", Gain); Gamma = Dn(d, "display_gamma", Gamma); if (Gain <= 0) Gain = 1; if (Gamma <= 0) Gamma = 1; CpuCores = I(d, "cpu_cores", CpuCores, 1, 64); CpuLimit = I(d, "cpu_limit_pct", CpuLimit, 0, 100); CpuLowPri = I(d, "cpu_low_priority", CpuLowPri ? 1 : 0, 0, 1) == 1;
                 d = ini.Section("Camera"); string ip = V(d, "ip"); IPAddress a; if (ip != null && IPAddress.TryParse(ip, out a) && a.AddressFamily == AddressFamily.InterNetwork) { byte[] ab = a.GetAddressBytes(); for (int i = 0; i < 4; i++) CameraCfg.Ip[i] = ab[i]; }
                 CameraCfg.Port = I(d, "port", CameraCfg.Port, 1, 65535); string dl = V(d, "delimiter"); if (dl != null) CameraCfg.Delimiter = dl.Replace("+", "").ToUpperInvariant() == "CRLF" ? 1 : 0; CameraCfg.CameraNo = I(d, "camera_no", CameraCfg.CameraNo, 0, 4);
                 CameraCfg.ReconnectSec = I(d, "reconnect_sec", CameraCfg.ReconnectSec, 1, 3600); CameraCfg.TimeoutSec = I(d, "timeout_sec", CameraCfg.TimeoutSec, 1, 600); CameraCfg.RejectChecksum = I(d, "reject_checksum", CameraCfg.RejectChecksum ? 1 : 0, 0, 1) == 1; CameraCfg.RawDump = I(d, "raw_dump", CameraCfg.RawDump ? 1 : 0, 0, 1) == 1;
@@ -490,15 +498,19 @@ namespace PullerView
         static Job pending; static readonly object jobLk = new object(); static readonly AutoResetEvent jobEv = new AutoResetEvent(false); static Thread worker, feeder; static volatile bool stop; static ImageReceiver rx; static ImageStore store; static TcpListener simL; static XgxSpoolWatcher xw; static XgxBridgeHost xh; static bool xgxSim;
         public static void Submit(byte[] bmp, string name, DateTime time) { lock (jobLk) { if (pending != null) Dropped++; Job j = new Job(); j.Bmp = bmp; j.Name = name; j.Time = time; pending = j; } jobEv.Set(); }
         static void Notify() { Control c = Ui; try { if (c != null && c.IsHandleCreated && !c.IsDisposed) c.BeginInvoke(new Action(delegate { FlushEvents(); M.Fire(); })); else FlushEvents(); } catch (Exception) { } }
+        public static double BusyMs, RestMs;   // 画像処理に使った時間と、CPU 上限のために休んだ時間の累計 [ms]
         static void Work()
         {
             while (!stop)
             {
                 jobEv.WaitOne(500); Job j; lock (jobLk) { j = pending; pending = null; }
                 if (j == null || stop) continue;
+                try { ThreadPriority want = VisionIni.CpuLowPri ? ThreadPriority.BelowNormal : ThreadPriority.Normal; if (Thread.CurrentThread.Priority != want) Thread.CurrentThread.Priority = want; } catch (Exception) { }
+                long bt0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 try { VFrame fr = ProcessImage(j.Bmp, j.Name, j.Time, true); VisionSnap.Auto(fr); } catch (Exception ex) { M.Log("VisionView: 画像処理で例外 — " + ex); }
+                { double busy = (System.Diagnostics.Stopwatch.GetTimestamp() - bt0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; int rest = VisionIni.ThrottleMs(busy); BusyMs += busy; if (rest > 0) { RestMs += rest; Sleep(rest); } }   // V2-v25: CPU 使用率の上限を守るための休み
                 try { XgxSpoolWatcher w = xw; if (w != null) w.Kick(); } catch (Exception) { }   // V2-v14: 解析が終わったら、すぐ次の画像を取りに行く
-                if (Frames % 50 == 1) M.Log("VisionView: 処理 " + Frames + " 枚（解析 " + LastMs.ToString("0") + " ms、解析待ちで飛ばした画像 " + Dropped + " 枚）判定 " + Judge + (double.IsNaN(Conf) ? "" : " 真偽度 " + Conf.ToString("0") + "%"));
+                if (Frames % 50 == 1) M.Log("VisionView: 処理 " + Frames + " 枚（解析 " + LastMs.ToString("0") + " ms、コア " + VisionIni.CoresUsed + "、上限 " + (VisionIni.CpuLimit <= 0 || VisionIni.CpuLimit >= 100 ? "なし" : VisionIni.CpuLimit + "%") + "、処理 計 " + (BusyMs / 1000).ToString("0.0") + " 秒・休み 計 " + (RestMs / 1000).ToString("0.0") + " 秒、解析待ちで飛ばした画像 " + Dropped + " 枚）判定 " + Judge + (double.IsNaN(Conf) ? "" : " 真偽度 " + Conf.ToString("0") + "%"));
                 Notify();
             }
         }

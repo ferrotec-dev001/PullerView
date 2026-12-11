@@ -100,7 +100,7 @@ namespace PullerView
             byte[] dst = new byte[W * H]; byte id = isMin ? (byte)255 : (byte)0;
             // 画像を横長の帯に分け、帯ごとに並列で処理する（結果は分けない場合と同じ）
             int strips = Math.Max(1, Math.Min(Environment.ProcessorCount, 8)), sh = (H + strips - 1) / strips;
-            System.Threading.Tasks.Parallel.For(0, strips, delegate (int si)
+            Action<int> strip = delegate (int si)
             {
                 int ys = si * sh, ye = Math.Min(H, ys + sh); if (ys >= ye) return;
                 int t0 = Math.Max(0, ys - r), t1 = Math.Min(H, ye + r), th = t1 - t0; byte[] tmp = new byte[W * th];
@@ -119,7 +119,10 @@ namespace PullerView
                         }
                     }
                 }
-            });
+            };
+            int cores = VisionIni.CoresUsed;   // V2-v25: 解析に使うコア数（1 なら並列処理しない。結果は同じ）
+            if (cores <= 1) for (int si = 0; si < strips; si++) strip(si);
+            else { System.Threading.Tasks.ParallelOptions po = new System.Threading.Tasks.ParallelOptions(); po.MaxDegreeOfParallelism = cores; System.Threading.Tasks.Parallel.For(0, strips, po, strip); }
             return dst;
         }
         /// <summary>トップハット（元画像 − オープニング）。細い明線（リング）を取り出す。</summary>

@@ -88,7 +88,11 @@ namespace PullerView
             for (int i = 0; i < n; i++) { Rectangle r = new Rectangle((int)(ex.X + 8 + cw * i), ex.Y + 8, (int)cw - 3, 16); Box(g, r, i == 1 && n > 1 ? RED : GRN, null, 3, 1); }
             int pct = n == 0 ? 0 : (int)Math.Round(100.0 * (n > 1 ? okc : n) / n); bool ok = pct >= VisionCfg.NgPct;
             Txt(g, Lx.T("例: 検出 ", "e.g. detected ", "例: 检出 ") + (n > 1 ? okc : n) + "/" + n + " → " + Lx.T("真偽度 ", "truth ", "真伪度 ") + pct + "% → " + (ok ? "OK" : "NG"), 8.5f, ok ? GRN : RED, ex.X + 8, ex.Y + 32, false);
-            TxtW(g, Lx.T("真偽度＝直近 N 回の測定のうち検出できた割合。閾値を下回ると NG。工程切替でクリアし、検出開始時間が過ぎるまでは「待機」。", "Truth rate = share of detections in the last N measurements. Below the threshold = NG. Cleared on process change; “Standby” until the start delay elapses.", "真伪度＝最近 N 次测定中检出的比例。低于阈值为 NG。工程切换时清零，检出开始时间内显示「待机」。"), 7.5f, GR, new Rectangle(x, y + 232, colW - 32, 50));
+            // CPU 負荷の制限（V2-v25）
+            Label(g, Lx.T("解析コア数", "Analysis cores", "解析核心数"), x, y + 228); Label(g, Lx.T("CPU 上限 [%]（0=なし）", "CPU limit [%] (0=off)", "CPU 上限 [%]（0=无）"), x + 192, y + 228);
+            NumField fc = Num(g, "vcore", Lx.T("解析コア数", "Analysis cores", "解析核心数"), delegate { return VisionIni.CoresUsed; }, delegate (double v) { VisionIni.CpuCores = (int)v; }, true, new Rectangle(x, y + 246, 96, 32), 1, Environment.ProcessorCount, 1, "", true);
+            StepBtns(g, x + 102, y + 246, fc);
+            Num(g, "vcpu", Lx.T("CPU 上限 [%]", "CPU limit [%]", "CPU 上限 [%]"), delegate { return VisionIni.CpuLimit; }, delegate (double v) { VisionIni.CpuLimit = (int)v; }, true, new Rectangle(x + 192, y + 246, 112, 32), 0, 100, 5, "%", true);
             // ===== 中列: 工程ごとの検出設定 =====
             Rectangle c3 = new Rectangle(midX, 12, midW, Height - 24); Card(g, c3, Lx.T("工程ごとの検出設定", "Detection settings per process", "各工程的检出设定"));
             x = c3.X + 16; y = c3.Y; int pi = VisionCfg.Proc; VisionProcCfg pc = VisionCfg.P[pi]; string pk = "p" + pi;
@@ -101,7 +105,7 @@ namespace PullerView
             }
             {   // 画像調整（V2-v23）: 表示の明るさ・凹凸強調を別画面で設定する
                 string ab = Lx.T("画像調整…", "Image adjust…", "图像调整…") + (pc.DispAdj ? " ON" : " OFF"); int abw = (int)TW(g, ab, 9f) + 22; string rb0 = Lx.T("探索枠…", "Search frame…", "搜索框…") + (pc.Roi ? " ON" : " OFF"); int rbw0 = (int)TW(g, rb0, 9f) + 22;
-                Rectangle ar = new Rectangle(c3.Right - 16 - rbw0 - 8 - abw, y + 5, abw, 24);
+                Rectangle ar = new Rectangle(c3.Right - 16 - abw, y + 386, abw, 24);   // V2-v25: カードの見出しと重なっていたので「未検出の画像の扱い」の行の右端へ移動
                 Box(g, ar, Hover(ar) ? Color.FromArgb(0x5A, 0x5A, 0x66) : BTN, pc.DispAdj ? CY : (Color?)null, 7, 1); TxtC(g, ab, 9f, pc.DispAdj ? CY : WH, ar, false);
                 Add(ar, delegate { using (AdjustForm f = new AdjustForm(pi)) f.ShowDialog(FindForm()); Touch(); }, Lx.T("画像の明るさと凹凸の強調を、画像を見ながら調整します（解析と表示の両方に効きます）", "Adjust brightness and detail emphasis of the image (affects both analysis and display)", "边看图像边调整图像的亮度和凹凸强调（同时影响解析和显示）"));
             }
