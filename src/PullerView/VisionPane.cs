@@ -89,6 +89,7 @@ public partial class Surface
             using (SolidBrush b = new SolidBrush(Color.Black)) g.FillRectangle(b, ix, iy, iw, ih);
             if (f == null || f.Disp == null)
             {
+                if (f != null && f.Raw != null) VV.BuildDispAsync();   // V2-v29: 右欄を閉じている間は表示用画像を作っていないので、開いたときに作る
                 string s = VV.Status(); Tx(g, Lx.T("画像待ち", "Waiting for image", "等待图像"), 10f, Lg, ix + iw / 2, iy + ih / 2 - 10, false, 1); if (s != "") Tx(g, s, 8f, Lg, ix + iw / 2, iy + ih / 2 + 10, false, 1);
             }
             else

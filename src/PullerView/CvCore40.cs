@@ -180,7 +180,7 @@ namespace Ferrotec.CvImageSaver40
     public sealed class ImageStore
     {
         readonly Func<CvSettings> settings; readonly FileLog log; readonly string baseDir; readonly object lk = new object(); long seq; DateTime lastCleanup = DateTime.MinValue;
-        public long Saved, Skipped, Deleted;
+        public long Saved, Skipped, Deleted; public int TrimEvery = 10;   // 古い画像の整理を行う間隔（保存した枚数）
         /// <summary>直前の Save が「保存先へ書けなかった」ために null を返したとき true（保存対象外で null のときは false）。</summary>
         public volatile bool LastWriteFailed;
         public ImageStore(Func<CvSettings> settings, FileLog log, string baseDir) { this.settings = settings; this.log = log; this.baseDir = baseDir; }
@@ -206,7 +206,7 @@ namespace Ferrotec.CvImageSaver40
                     for (int i = 1; File.Exists(path) && i <= 9999; i++) path = Path.Combine(dir, stem + "-" + i + tail);   // 同じ秒に複数枚届いたときの枝番
                     string tmp = path + ".tmp"; File.WriteAllBytes(tmp, f.ImageData); File.Move(tmp, path);
                     Saved++; log.Info("保存: " + path + " cam=" + f.CameraNo + " count=" + f.MeasurementCount + " bytes=" + f.ImageData.Length);
-                    TrimCount(dir, s.MaxFiles);
+                    if (Saved % TrimEvery == 1 || TrimEvery <= 1) TrimCount(dir, s.MaxFiles);   // V2-v29: フォルダの一覧取得を減らす（最大で MaxFiles + TrimEvery − 1 枚まで残る）
                     if (s.KeepDays > 0 && (DateTime.Now - lastCleanup).TotalHours >= s.CleanupHours) { lastCleanup = DateTime.Now; TrimDays(dir, s.KeepDays); }
                     return path;
                 }

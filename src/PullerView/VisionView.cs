@@ -72,7 +72,8 @@ namespace PullerView
             L("spool_folder=" + CameraCfg.XgxSpool + "   ; 受信フォルダ（作業用。相対は EXE 基準）。取り込んだ BMP はここから削除する。画像保存フォルダ・再生フォルダとは別にする。直接受信では ANSI で 160 バイト以内（全角は 2 バイト）。半角英数字を推奨");
             L("vapi_folder=" + CameraCfg.XgxVapi + "          ; XG-X VisionTerminal のインストール先フォルダ（Vapi.Net.dll のあるフォルダ。bridge のみ）");
             L("bridge_exe=" + CameraCfg.XgxBridgeExe + "           ; 空＝EXE フォルダの XgxBridge\\PullerView.XgxBridge.exe");
-            L("stable_ms=" + CameraCfg.XgxStableMs + "         ; 書込み完了とみなす無変化時間 [ms]"); L("scan_ms=" + CameraCfg.XgxScanMs + "            ; 受信フォルダの確認間隔 [ms]");
+            L("stable_ms=" + CameraCfg.XgxStableMs + "         ; 書込み完了とみなす無変化時間 [ms]"); L("scan_ms=" + CameraCfg.XgxScanMs + "           ; 受信フォルダの確認間隔 [ms]（解析が終わったときは、この間隔を待たずに確認する）");
+            L("skip_busy=" + (CameraCfg.SkipBusy ? 1 : 0) + "           ; 1=解析中・休止中に届いた画像は読まずに捨てる（最新の 1 枚だけ解析。捨てた画像は保存しない）／0=届いた画像をすべて読んで保存する（V2-v28 以前の動作）。CV シリーズの受信にも適用（V2-v29）");
             L("sample_ms=" + CameraCfg.XgxSampleMs + "           ; 画像採取間隔 [ms]（100 ms 単位、最大 60000）。0=連続（届いた画像をすべて解析）。100 以上=この間隔で 1 枚だけ解析し、残りは読まずに捨てる");
             L("sample_pause=" + (CameraCfg.XgxSamplePause ? 1 : 0) + "        ; 1=直接受信で sample_ms が 1000 以上のとき、1 枚受信するごとに XG-X の画像ロギングを止めて転送量も減らす／0=転送は止めず PC 側で捨てるだけ");
             L("detailed_log=" + (CameraCfg.XgxDetailed ? 1 : 0) + "        ; 1=調査用: 接続の各段階・取り込み 1 件ごとを PullerView.log に記録する");
@@ -136,7 +137,7 @@ namespace PullerView
                 string xs = V(d, "spool_folder"); if (!string.IsNullOrEmpty(xs)) CameraCfg.XgxSpool = xs; xs = V(d, "vapi_folder"); if (xs != null) CameraCfg.XgxVapi = xs; xs = V(d, "bridge_exe"); if (xs != null) CameraCfg.XgxBridgeExe = xs;
                 { int ss = I(d, "sample_sec", -1, -1, 60); if (ss >= 0) CameraCfg.XgxSampleMs = ss * 1000; }   // V2-v18 の秒指定（sample_ms があればそちらを優先）
                 CameraCfg.XgxSampleMs = I(d, "sample_ms", Math.Min(60000, CameraCfg.XgxSampleMs), 0, 60000) / 100 * 100; CameraCfg.XgxSamplePause = I(d, "sample_pause", CameraCfg.XgxSamplePause ? 1 : 0, 0, 1) == 1;
-                CameraCfg.XgxStableMs = I(d, "stable_ms", CameraCfg.XgxStableMs, 0, 60000); CameraCfg.XgxScanMs = I(d, "scan_ms", CameraCfg.XgxScanMs, 20, 60000); if (CameraCfg.XgxStableMs == 1000 && CameraCfg.XgxScanMs == 500) { CameraCfg.XgxStableMs = 100; CameraCfg.XgxScanMs = 50; M.Log("VisionView: stable_ms／scan_ms が旧既定値（1000／500）のため、新しい既定値（100／50）に置き換えました"); } CameraCfg.XgxDetailed = I(d, "detailed_log", CameraCfg.XgxDetailed ? 1 : 0, 0, 1) == 1;
+                CameraCfg.XgxStableMs = I(d, "stable_ms", CameraCfg.XgxStableMs, 0, 60000); CameraCfg.XgxScanMs = I(d, "scan_ms", CameraCfg.XgxScanMs, 20, 60000); CameraCfg.SkipBusy = I(d, "skip_busy", CameraCfg.SkipBusy ? 1 : 0, 0, 1) == 1; if (CameraCfg.XgxStableMs == 100 && CameraCfg.XgxScanMs == 50) { CameraCfg.XgxScanMs = 250; M.Log("VisionView: scan_ms が旧既定値（50）のため、新しい既定値（250）に置き換えました"); } if (CameraCfg.XgxStableMs == 1000 && CameraCfg.XgxScanMs == 500) { CameraCfg.XgxStableMs = 100; CameraCfg.XgxScanMs = 250; M.Log("VisionView: stable_ms／scan_ms が旧既定値（1000／500）のため、新しい既定値（100／250）に置き換えました"); } CameraCfg.XgxDetailed = I(d, "detailed_log", CameraCfg.XgxDetailed ? 1 : 0, 0, 1) == 1;
                 d = ini.Section("Image"); CameraCfg.Save = I(d, "save", CameraCfg.Save ? 1 : 0, 0, 1) == 1; string sm = V(d, "save_mode"); if (sm != null) CameraCfg.SaveMode = sm.ToLowerInvariant() == "thin" ? 1 : 0; CameraCfg.SaveEvery = I(d, "save_every", CameraCfg.SaveEvery, 1, 100000);
                 string fo = V(d, "folder"); if (!string.IsNullOrEmpty(fo)) CameraCfg.Folder = fo; CameraCfg.MaxFiles = I(d, "max_files", CameraCfg.MaxFiles, 0, 10000000); CameraCfg.KeepDays = I(d, "keep_days", CameraCfg.KeepDays, 0, 36500); CameraCfg.CleanupHours = I(d, "cleanup_hours", CameraCfg.CleanupHours, 1, 1000);
                 d = ini.Section("Snap"); SnapCfg.Enable = I(d, "enable", SnapCfg.Enable ? 1 : 0, 0, 1) == 1; SnapCfg.AutoNg = I(d, "auto_ng", SnapCfg.AutoNg ? 1 : 0, 0, 1) == 1; SnapCfg.AutoEvery = I(d, "auto_ng_every", SnapCfg.AutoEvery, 1, 100000); SnapCfg.AutoPartial = I(d, "auto_ng_partial", SnapCfg.AutoPartial ? 1 : 0, 0, 1) == 1; fo = V(d, "ng_folder"); if (!string.IsNullOrEmpty(fo)) SnapCfg.NgFolder = fo; fo = V(d, "ok_folder"); if (!string.IsNullOrEmpty(fo)) SnapCfg.OkFolder = fo; SnapCfg.MaxFiles = I(d, "max_files", SnapCfg.MaxFiles, 0, 10000000); SnapCfg.OnFull = Idx(SnapCfg.OnFullN, V(d, "on_full"), SnapCfg.OnFull); /* 設定画面: ログ設定タブ */ VisionSnap.Recount();
@@ -448,6 +449,26 @@ namespace PullerView
             try { byte[] px; int off, w, h, stride, bpp; bool bu; Decode(raw, out px, out off, out w, out h, out stride, out bu, out bpp); double fs; Bitmap b = RenderDisp(px, off, w, h, stride, bu, bpp, FullW, null, out fs); lock (Lk) { if (Full == null) Full = b; else b.Dispose(); } }
             catch (Exception ex) { M.Log("VisionView: 全体画像の作成に失敗 — " + ex.Message); }
         }
+        static int dispBuilding;
+        /// <summary>右欄を開いたときなど、最新の画像に表示用画像が無ければ作る（V2-v29。別スレッドで作り、できたら描き直す）。</summary>
+        public static void BuildDispAsync()
+        {
+            VFrame f; lock (Lk) { f = Cur; if (f == null || f.Disp != null || f.Raw == null) return; }
+            if (Interlocked.CompareExchange(ref dispBuilding, 1, 0) != 0) return;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    byte[] px; int w, h, bpp, proc; long no; if (!LatestCrop(out px, out w, out h, out bpp, out proc, out no)) return;
+                    if (proc >= 0 && VisionCfg.P[proc].DispAdj) px = Adjust(px, 0, w, h, w * bpp, false, bpp, VisionCfg.P[proc]);
+                    double dsc; DispCfg = proc >= 0 ? VisionCfg.P[proc] : null; Bitmap b = MakeDisp(px, 0, w, h, w * bpp, false, bpp, out dsc); bool used = false;
+                    lock (Lk) { if (Cur == f && f.Disp == null) { f.Disp = b; f.DispScale = dsc; used = true; } }
+                    if (used) Notify(); else b.Dispose();
+                }
+                catch (Exception ex) { M.Log("VisionView: 表示用画像の作成に失敗 — " + ex.Message); }
+                finally { Interlocked.Exchange(ref dispBuilding, 0); }
+            });
+        }
         /// <summary>最新の画像の解析範囲（探索枠で切り出した範囲。鮮鋭化済み）を返す（画像調整画面のプレビュー用）。上から下・隙間なしの画素列。</summary>
         public static bool LatestCrop(out byte[] px, out int w, out int h, out int bpp, out int proc, out long frameNo)
         {
@@ -510,7 +531,8 @@ namespace PullerView
             }
             if (proc >= 0 && VisionCfg.P[proc].Contour != 0 && (VisionCfg.P[proc].Band || VisionCfg.P[proc].Contour == 3)) { f.R = AnalyzeBandFrame(px, off, w, h, stride, bu, bpp, proc); LastMs = f.R.Ms; }   // V2-v26: 帯解析（縮小しない）
             else if (proc >= 0) { int ow, oh; double sc; byte[] red = VisionAnalyzer.Red(px, off, w, h, stride, bu, bpp, out ow, out oh, out sc); f.R = VisionAnalyzer.Analyze(red, ow, oh, sc, Param(VisionCfg.P[proc])); LastMs = f.R.Ms; }
-            Bitmap disp = null; double dsc = 1; pT = pw.Elapsed.TotalMilliseconds; if (makeDisp) { try { DispCfg = proc >= 0 ? VisionCfg.P[proc] : null; disp = MakeDisp(px, off, w, h, stride, bu, bpp, out dsc); if (full == null && FullWanted > 0) { double fs; full = MakeDisp(px, off, w, h, stride, bu, bpp, FullW, out fs); } } catch (Exception ex) { M.Log("VisionView: 表示用画像の作成に失敗 — " + ex.Message); } }
+            Bitmap disp = null; double dsc = 1; pT = pw.Elapsed.TotalMilliseconds; bool wantDisp = makeDisp && Surface.PaneOpen;   // V2-v29: 右欄を閉じている・最小化・アイコン化の間は表示用画像を作らない
+            if (makeDisp) { try { if (wantDisp) { DispCfg = proc >= 0 ? VisionCfg.P[proc] : null; disp = MakeDisp(px, off, w, h, stride, bu, bpp, out dsc); } if (full == null && FullWanted > 0) { double fs; full = MakeDisp(px, off, w, h, stride, bu, bpp, FullW, out fs); } } catch (Exception ex) { M.Log("VisionView: 表示用画像の作成に失敗 — " + ex.Message); } }
             f.DispScale = dsc; pDisp += pw.Elapsed.TotalMilliseconds - pT;
             if (makeDisp) { Perf.Add(2, pw.Elapsed.TotalMilliseconds); Perf.Add(3, pDec); if (f.R != null) Perf.Add(4, f.R.Ms); Perf.Add(5, pDisp); }
             lock (Lk)
@@ -528,19 +550,24 @@ namespace PullerView
         static Job pending; static readonly object jobLk = new object(); static readonly AutoResetEvent jobEv = new AutoResetEvent(false); static Thread worker, feeder; static volatile bool stop; static ImageReceiver rx; static ImageStore store; static TcpListener simL; static XgxSpoolWatcher xw; static XgxBridgeHost xh; static bool xgxSim;
         public static void Submit(byte[] bmp, string name, DateTime time) { lock (jobLk) { if (pending != null) Dropped++; Job j = new Job(); j.Bmp = bmp; j.Name = name; j.Time = time; pending = j; } jobEv.Set(); }
         static void Notify() { Control c = Ui; try { if (c != null && c.IsHandleCreated && !c.IsDisposed) c.BeginInvoke(new Action(delegate { FlushEvents(); M.Fire(); })); else FlushEvents(); } catch (Exception) { } }
+        static volatile bool working;
+        /// <summary>解析スレッドが処理中・休止中、または解析待ちの画像がある（V2-v29）。</summary>
+        public static bool Busy { get { return working || pending != null; } }
+        public static long SkippedBusy;   // CV シリーズ: 解析中に届いて、保存も解析もしなかった枚数
         public static double BusyMs, RestMs;   // 画像処理に使った時間と、CPU 上限のために休んだ時間の累計 [ms]
         static void Work()
         {
             while (!stop)
             {
-                jobEv.WaitOne(500); Job j; lock (jobLk) { j = pending; pending = null; }
-                if (j == null || stop) continue;
+                jobEv.WaitOne(500); Job j; lock (jobLk) { j = pending; pending = null; working = j != null; }
+                if (j == null || stop) { working = false; continue; }
                 try { ThreadPriority want = VisionIni.CpuLowPri ? ThreadPriority.BelowNormal : ThreadPriority.Normal; if (Thread.CurrentThread.Priority != want) Thread.CurrentThread.Priority = want; } catch (Exception) { }
                 long bt0 = System.Diagnostics.Stopwatch.GetTimestamp();
                 try { VFrame fr = ProcessImage(j.Bmp, j.Name, j.Time, true); VisionSnap.Auto(fr); } catch (Exception ex) { M.Log("VisionView: 画像処理で例外 — " + ex); }
                 { double busy = (System.Diagnostics.Stopwatch.GetTimestamp() - bt0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; int rest = VisionIni.ThrottleMs(busy); BusyMs += busy; if (rest > 0) { RestMs += rest; Sleep(rest); } }   // V2-v25: CPU 使用率の上限を守るための休み
+                working = false;
                 try { XgxSpoolWatcher w = xw; if (w != null) w.Kick(); } catch (Exception) { }   // V2-v14: 解析が終わったら、すぐ次の画像を取りに行く
-                if (Frames % 50 == 1) M.Log("VisionView: 処理 " + Frames + " 枚（解析 " + LastMs.ToString("0") + " ms、コア " + VisionIni.CoresUsed + "、上限 " + (VisionIni.CpuLimit <= 0 || VisionIni.CpuLimit >= 100 ? "なし" : VisionIni.CpuLimit + "%") + "、処理 計 " + (BusyMs / 1000).ToString("0.0") + " 秒・休み 計 " + (RestMs / 1000).ToString("0.0") + " 秒、解析待ちで飛ばした画像 " + Dropped + " 枚）判定 " + Judge + (double.IsNaN(Conf) ? "" : " 真偽度 " + Conf.ToString("0") + "%"));
+                if (Frames % 50 == 1) M.Log("VisionView: 処理 " + Frames + " 枚（解析 " + LastMs.ToString("0") + " ms、コア " + VisionIni.CoresUsed + "、上限 " + (VisionIni.CpuLimit <= 0 || VisionIni.CpuLimit >= 100 ? "なし" : VisionIni.CpuLimit + "%") + "、処理 計 " + (BusyMs / 1000).ToString("0.0") + " 秒・休み 計 " + (RestMs / 1000).ToString("0.0") + " 秒、解析待ちで飛ばした画像 " + Dropped + " 枚、読まずに捨てた画像 " + ((xw != null ? xw.FilesSkippedBusy : 0) + SkippedBusy) + " 枚）判定 " + Judge + (double.IsNaN(Conf) ? "" : " 真偽度 " + Conf.ToString("0") + "%"));
                 Notify();
             }
         }
@@ -614,6 +641,7 @@ namespace PullerView
                 if (!backlog) Submit(data, path != null ? Path.GetFileName(path) : time.ToString("yyyyMMddHHmmss") + (s.Process == "" ? "" : "_" + s.Process) + Ferrotec.CvImageSaver40.ImgFmt.ExtOf(data), time);   // 起動前から残っていた画像は保存だけ行い、解析しない
                 return true;
             });
+            if (CameraCfg.SkipBusy) xw.Busy = delegate { return Busy; };
             xw.Start();
             if (sim) { feeder = new Thread(XgxSimLoop); feeder.IsBackground = true; feeder.Name = "VisionSimXgx"; feeder.Start(); }
             else if (CameraCfg.XgxMode == 0) { xh = new XgxBridgeHost(delegate { return XgxSet(false); }, lg); xh.Start(); }
@@ -710,6 +738,7 @@ namespace PullerView
                 rx.FrameReceived += delegate (ImageFrame fr)
                 {
                     CvSettings s = CamSettings(sim); if (s.CameraNo != 0 && fr.CameraNo != s.CameraNo) return; if (!fr.ChecksumMatches && s.RejectChecksum) { store.Save(fr); return; }
+                    if (CameraCfg.SkipBusy && Busy) { SkippedBusy++; return; }   // V2-v29: 解析中に届いた画像は保存も解析もしない
                     string path = store.Save(fr); DateTime now = DateTime.Now; string name = path != null ? Path.GetFileName(path) : now.ToString("yyyyMMddHHmmss") + (s.Process == "" ? "" : "_" + s.Process) + ".bmp";
                     Submit(fr.ImageData, name, now);
                 };

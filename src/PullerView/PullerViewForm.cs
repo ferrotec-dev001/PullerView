@@ -570,12 +570,47 @@ public class PullerViewForm : Form
     }
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { Closing = true; Surf.StopTimer(); try { if (bmp != null) { bmp.Dispose(); bmp = null; } if (baseBmp != null) { baseBmp.Dispose(); baseBmp = null; } } catch (Exception) { } }
+        if (disposing) { Closing = true; Surf.StopTimer(); try { if (bmp != null) { bmp.Dispose(); bmp = null; } if (baseBmp != null) { baseBmp.Dispose(); baseBmp = null; } FreeSurf(); if (ulwMem != IntPtr.Zero) { Marshal.FreeHGlobal(ulwMem); ulwMem = IntPtr.Zero; } } catch (Exception) { } }
         base.Dispose(disposing);
     }
     // V2-v20: 描画の負荷を下げる。全体の絵（baseBmp。コメント行の文字を除く）は内容が変わったときと 0.5 秒ごとにだけ作り直し、
     //         コメントのスクロール（40 ms ごと）では、その絵を複写して文字だけを描く。
     Bitmap baseBmp; DateTime baseAt = DateTime.MinValue; const int BaseMaxAgeMs = 1000;
+    [DllImport("user32.dll", SetLastError = true)] static extern bool UpdateLayeredWindowIndirect(IntPtr hwnd, ref ULWINFO info);
+    [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr hdc, int x, int y, int cx, int cy, IntPtr hdcSrc, int x1, int y1, int rop);
+    [StructLayout(LayoutKind.Sequential)] struct ULWINFO { public int cbSize; public IntPtr hdcDst, pptDst, psize, hdcSrc, pptSrc; public int crKey; public IntPtr pblend; public int dwFlags; public IntPtr prcDirty; }
+    IntPtr surfDc, surfBmp, surfOld, ulwMem; int surfW, surfH; bool partialOk = true, partialLogged;
+    void FreeSurf() { if (surfDc != IntPtr.Zero) { SelectObject(surfDc, surfOld); DeleteObject(surfBmp); DeleteDC(surfDc); surfDc = surfBmp = surfOld = IntPtr.Zero; } }
+    /// <summary>コメント行の範囲だけを描き直して画面へ送る（V2-v29）。使えない環境では false を返し、以後は全面描画にする。</summary>
+    bool DrawCmtPartial()
+    {
+        Rectangle r = Rectangle.Intersect(Surf.CmtRect, new Rectangle(0, 0, surfW, surfH)); if (r.Width <= 0 || r.Height <= 0) return false;
+        IntPtr screenDc = IntPtr.Zero, tmpDc = IntPtr.Zero, hSmall = IntPtr.Zero, old = IntPtr.Zero; bool ok = false; string why = "";
+        try
+        {
+            using (Bitmap small = baseBmp.Clone(r, PixelFormat.Format32bppArgb))
+            {
+                using (Graphics g = Graphics.FromImage(small)) { g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = M.TextHint(true); g.TranslateTransform(-r.X, -r.Y); Surf.DrawCmtText(g, Surf.CmtRect); }
+                hSmall = small.GetHbitmap(Color.FromArgb(0));
+            }
+            screenDc = GetDC(IntPtr.Zero); tmpDc = CreateCompatibleDC(screenDc); old = SelectObject(tmpDc, hSmall);
+            if (BitBlt(surfDc, r.X, r.Y, r.Width, r.Height, tmpDc, 0, 0, 0x00CC0020))   // SRCCOPY（アルファも写す）
+            {
+                if (ulwMem == IntPtr.Zero) ulwMem = Marshal.AllocHGlobal(48);
+                Marshal.WriteInt32(ulwMem, 0, Left); Marshal.WriteInt32(ulwMem, 4, Top); Marshal.WriteInt32(ulwMem, 8, surfW); Marshal.WriteInt32(ulwMem, 12, surfH); Marshal.WriteInt32(ulwMem, 16, 0); Marshal.WriteInt32(ulwMem, 20, 0);
+                Marshal.WriteByte(ulwMem, 24, 0); Marshal.WriteByte(ulwMem, 25, 0); Marshal.WriteByte(ulwMem, 26, (byte)(M.S.BgOnly ? 255 : (int)Math.Round(255 * M.S.OpacityPct / 100.0))); Marshal.WriteByte(ulwMem, 27, 1);
+                Marshal.WriteInt32(ulwMem, 28, r.Left); Marshal.WriteInt32(ulwMem, 32, r.Top); Marshal.WriteInt32(ulwMem, 36, r.Right); Marshal.WriteInt32(ulwMem, 40, r.Bottom);
+                ULWINFO u = new ULWINFO(); u.cbSize = Marshal.SizeOf(typeof(ULWINFO)); u.hdcDst = screenDc; u.pptDst = ulwMem; u.psize = IntPtr.Add(ulwMem, 8); u.hdcSrc = surfDc; u.pptSrc = IntPtr.Add(ulwMem, 16); u.pblend = IntPtr.Add(ulwMem, 24); u.dwFlags = 2; u.prcDirty = IntPtr.Add(ulwMem, 28);
+                ok = UpdateLayeredWindowIndirect(Handle, ref u); if (!ok) why = "UpdateLayeredWindowIndirect error " + Marshal.GetLastWin32Error();
+            }
+            else why = "BitBlt";
+        }
+        catch (Exception ex) { ok = false; why = ex.GetType().Name + " " + ex.Message; }
+        finally { if (tmpDc != IntPtr.Zero) { SelectObject(tmpDc, old); DeleteDC(tmpDc); } if (hSmall != IntPtr.Zero) DeleteObject(hSmall); if (screenDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, screenDc); }
+        if (!ok) { partialOk = false; M.Log("コメント行の部分描画が使えないため、全面描画に切り替えました（" + why + "）"); }
+        else if (!partialLogged) { partialLogged = true; M.Log("コメント行の部分描画: 有効（" + r.Width + "x" + r.Height + "）"); }
+        return ok;
+    }
     public void Redraw() { Draw(true); }
     public void RedrawScroll() { Draw(false); }
     void Draw(bool full)
@@ -592,17 +627,19 @@ public class PullerViewForm : Form
                 Surf.SkipCmtText = true; try { baseBmp = RenderBitmap(); } finally { Surf.SkipCmtText = false; }
                 baseAt = DateTime.Now; Perf.Add(6, (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
             }
+            if (!remake && partialOk && M.S.CmtPartial && surfDc != IntPtr.Zero && surfW == baseBmp.Width && surfH == baseBmp.Height && DrawCmtPartial()) { Perf.Add(1, (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency); return; }   // V2-v29
             if (bmp != null) bmp.Dispose(); bmp = baseBmp.Clone(new Rectangle(0, 0, baseBmp.Width, baseBmp.Height), PixelFormat.Format32bppArgb);
             if (!Surf.CmtRect.IsEmpty) using (Graphics g = Graphics.FromImage(bmp)) { g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = M.TextHint(true); Surf.DrawCmtText(g, Surf.CmtRect); }
-            IntPtr screenDc = GetDC(IntPtr.Zero), memDc = CreateCompatibleDC(screenDc), hBmp = IntPtr.Zero, old = IntPtr.Zero;
+            // V2-v29: 画面へ送った絵（surfDc）を次の全面描画まで持っておき、コメントのスクロールではコメント行だけ書き換える
+            FreeSurf(); IntPtr screenDc = GetDC(IntPtr.Zero);
             try
             {
-                hBmp = bmp.GetHbitmap(Color.FromArgb(0)); old = SelectObject(memDc, hBmp);
+                surfDc = CreateCompatibleDC(screenDc); surfBmp = bmp.GetHbitmap(Color.FromArgb(0)); surfOld = SelectObject(surfDc, surfBmp); surfW = bmp.Width; surfH = bmp.Height;
                 SIZE size = new SIZE(bmp.Width, bmp.Height); POINT src = new POINT(0, 0), dst = new POINT(Left, Top);
                 BLENDFUNCTION bf = new BLENDFUNCTION(); bf.BlendOp = 0; bf.BlendFlags = 0; bf.AlphaFormat = 1; bf.SourceConstantAlpha = (byte)(M.S.BgOnly ? 255 : (int)Math.Round(255 * M.S.OpacityPct / 100.0));
-                UpdateLayeredWindow(Handle, screenDc, ref dst, ref size, memDc, ref src, 0, ref bf, 2);   // ULW_ALPHA
+                UpdateLayeredWindow(Handle, screenDc, ref dst, ref size, surfDc, ref src, 0, ref bf, 2);   // ULW_ALPHA
             }
-            finally { ReleaseDC(IntPtr.Zero, screenDc); if (hBmp != IntPtr.Zero) { SelectObject(memDc, old); DeleteObject(hBmp); } DeleteDC(memDc); }
+            finally { ReleaseDC(IntPtr.Zero, screenDc); }
             Perf.Add(remake ? 0 : 1, (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
         }
         catch (Exception ex) { layered = false; M.Log("透過描画に失敗したため通常描画へ切替: " + ex.Message); RecreateHandle(); Invalidate(); }

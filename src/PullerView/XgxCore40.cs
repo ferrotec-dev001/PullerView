@@ -115,6 +115,8 @@ namespace Ferrotec.CvImageSaver40
         readonly Func<XgxSettings> settings; readonly FileLog log; readonly TakeHandler take;
         readonly Dictionary<string, Seen> seen = new Dictionary<string, Seen>(StringComparer.OrdinalIgnoreCase); readonly HashSet<string> warnedExt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         Thread th; volatile bool stop; readonly ManualResetEvent wake = new ManualResetEvent(false); readonly AutoResetEvent kick = new AutoResetEvent(false); bool firstScan = true; string stateMsg = "";
+        /// <summary>V2-v29: 解析側が処理中かどうか。設定すると、処理中は画像を読まず、最新の 1 枚だけ残して古い画像を読まずに削除する。null＝従来どおり全部読む。</summary>
+        public Func<bool> Busy; public long FilesSkippedBusy;
         DateTime lastTakeUtc = DateTime.MinValue; public long FilesSkipped;   // V2-v18: 画像採取間隔より早く届いて、読まずに削除した枚数
         public volatile bool Watching; public long FilesTaken, BacklogTaken; public int PendingFiles; public string LastFile; public DateTime LastFileAt = DateTime.MinValue;
         public string StateMessage { get { return stateMsg; } }
@@ -154,19 +156,27 @@ namespace Ferrotec.CvImageSaver40
             Set(true, "XG-X 受信フォルダを監視中: " + root, false);
             Array.Sort(files, delegate (FileInfo a, FileInfo b) { int c = SafeTime(a).CompareTo(SafeTime(b)); return c != 0 ? c : string.Compare(a.FullName, b.FullName, StringComparison.OrdinalIgnoreCase); });
             DateTime nowUtc = UtcNow(); HashSet<string> alive = new HashSet<string>(StringComparer.OrdinalIgnoreCase); int taken = 0, pending = 0; bool first = firstScan; firstScan = false;
-            foreach (FileInfo f in files)
+            // V2-v29: 書込みが終わっている画像のうち最新の 1 枚（これより古い画像は読まずに削除する。これより新しい画像はまだ書込み中か、確認待ち）
+            int newest = -1;
+            if (Busy != null) for (int i = files.Length - 1; i >= 0; i--)
             {
+                FileInfo f = files[i]; Seen sn; if (!ImgFmt.IsImage(f.Name) || !seen.TryGetValue(f.FullName, out sn) || sn.Backlog || sn.Done) continue;
+                try { if (f.Length > 0 && sn.Length == f.Length && sn.LastWriteUtc == f.LastWriteTimeUtc && !((nowUtc - f.LastWriteTimeUtc).TotalMilliseconds >= 0 && (nowUtc - f.LastWriteTimeUtc).TotalMilliseconds < s.StableMs)) { newest = i; break; } } catch (IOException) { }
+            }
+            for (int i = 0; i < files.Length; i++)
+            {
+                FileInfo f = files[i];
                 if (stop) break;
                 if (!ImgFmt.IsImage(f.Name)) { WarnOther(f.Extension, f.FullName); continue; }
                 alive.Add(f.FullName); pending++;
-                if (TryTake(f, root, s, nowUtc, first)) { taken++; pending--; }
+                if (TryTake(f, root, s, nowUtc, first, i < newest)) { taken++; pending--; }
             }
             List<string> gone = new List<string>(); foreach (string k in seen.Keys) if (!alive.Contains(k)) gone.Add(k); foreach (string k in gone) seen.Remove(k);
             PendingFiles = pending; return taken;
         }
         static DateTime SafeTime(FileInfo f) { try { return f.LastWriteTimeUtc; } catch (Exception) { return DateTime.MinValue; } }
 
-        bool TryTake(FileInfo f, string root, XgxSettings s, DateTime nowUtc, bool first)
+        bool TryTake(FileInfo f, string root, XgxSettings s, DateTime nowUtc, bool first, bool older)
         {
             long length; DateTime lwUtc, lwLocal;
             try { f.Refresh(); if (!f.Exists) return false; length = f.Length; lwUtc = f.LastWriteTimeUtc; lwLocal = f.LastWriteTime; } catch (IOException) { return false; }   // 確認中に消えた・移動された
@@ -177,6 +187,13 @@ namespace Ferrotec.CvImageSaver40
             if (length == 0) return false;
             double ageMs = (nowUtc - lwUtc).TotalMilliseconds; if (ageMs >= 0 && ageMs < s.StableMs) return false;   // 更新時刻が未来（時刻合わせ等）のときは待ち続けない
             if (nowUtc < sn.RetryAtUtc) return false;
+            // V2-v29: 解析が追いつかない分は読まない。書込みが終わっている最新の 1 枚より古い画像は読まずに削除し、最新の 1 枚は解析が空くまで受信フォルダに置いておく
+            Func<bool> busy = Busy;
+            if (busy != null && !sn.Backlog)
+            {
+                if (older) { if (TryDelete(f.FullName, false)) { Interlocked.Increment(ref FilesSkippedBusy); seen.Remove(f.FullName); } return false; }
+                if (busy()) return false;
+            }
             // V2-v18: 画像採取間隔。前回の取り込みから間隔が過ぎていない画像は、読み込まずに削除する（ブリッジ側で転送を止めているときは、周期の揺れで捨てないよう半分の間隔で判定）
             if (s.SampleMs > 0 && !sn.Backlog && lastTakeUtc != DateTime.MinValue && (nowUtc - lastTakeUtc).TotalMilliseconds < s.SampleMs * (s.PauseActive ? 0.5 : 1.0) - Math.Max(20, s.ScanMs) / 2.0 && nowUtc >= lastTakeUtc)
             { if (TryDelete(f.FullName, false)) { Interlocked.Increment(ref FilesSkipped); seen.Remove(f.FullName); } return false; }
